@@ -11,6 +11,16 @@ $('#delKey').onclick = () => { localStorage.removeItem('remonte_key'); $('#key')
 const apiKey = () => (localStorage.getItem('remonte_key') || '').trim();
 const refresh = () => { $('#go').disabled = !(photos.length && apiKey()); };
 
+// --- nouvelle annonce / réglages repliés
+function newAd() {
+  photos.length = 0; drawThumbs();
+  ['#info', '#flaws', '#priceInfo', '#title', '#body'].forEach(s => { $(s).value = ''; });
+  $('#err').textContent = ''; $('#priceBox').textContent = ''; $('#flawBox').textContent = ''; $('#checkBox').textContent = '';
+  $('#out').style.display = 'none';
+  refresh(); window.scrollTo({ top: 0, behavior: 'smooth' }); toast('Prêt pour une nouvelle annonce');
+}
+$('#newTop').onclick = newAd; $('#newBottom').onclick = newAd;
+if (!apiKey()) $('#keyCard').open = true;
 // --- photos
 $('#pick').onclick = () => $('#picker').click();
 $('#picker').onchange = async e => {
