@@ -38,21 +38,28 @@ textarea{min-height:76px;resize:vertical}
 #toast.show{transform:translate(-50%,0)}
 #err{color:#b00020;font-size:14px;margin:10px 0;white-space:pre-wrap}
 label.chk{display:flex;gap:10px;align-items:center;font-size:15px;margin:14px 0 4px}label.chk input{width:20px;height:20px}
+details.card summary{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:15px;cursor:pointer;list-style:none}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::after{content:'▾';color:#6a6a74}
+details.card[open] summary::after{content:'▴'}
+details.card[open] summary{margin-bottom:10px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.top .ghost{flex:none;padding:10px 14px;font-size:14px;background:var(--accent);color:#fff}
 small{color:#6a6a74;font-size:12.5px;line-height:1.4;display:block;margin-top:6px}
 </style>
 </head>
 <body>
-<h1>Descriptions</h1>
+<div class="top"><h1>Descriptions</h1><button class="ghost" id="newTop">Nouvelle annonce</button></div>
 <p class="lead">Envoie les photos d'un article : tu obtiens un titre, une description vendeuse avec emojis, les défauts visibles et les hashtags.</p>
 
-<div class="card" id="keyCard">
-  <h2>Clé Gemini gratuite (une seule fois par téléphone)</h2>
+<details class="card" id="keyCard">
+  <summary>⚙️ Réglages : clé Gemini et modèle</summary>
   <input type="password" id="key" placeholder="AIza..." autocomplete="off">
   <small>Crée-la gratuitement sur aistudio.google.com > « Get API key » (compte Google, sans carte bancaire). Elle reste dans ce téléphone et part uniquement vers Google. Offre gratuite limitée en nombre de requêtes par jour. Google peut utiliser les contenus envoyés avec l'offre gratuite pour améliorer ses produits : n'envoie pas de photo où figure quelqu'un.</small>
   <label class="f">Modèle (à changer si Google retire celui-ci)</label>
   <input type="text" id="model" autocapitalize="off" autocorrect="off">
   <div class="row" style="margin-top:10px"><button class="ghost" id="saveKey">Enregistrer la clé</button><button class="ghost" id="delKey">Effacer</button></div>
-</div>
+</details>
 
 <button class="primary" id="pick">Choisir les photos de l'article</button>
 <input type="file" id="picker" accept="image/*" multiple hidden>
@@ -95,6 +102,7 @@ small{color:#6a6a74;font-size:12.5px;line-height:1.4;display:block;margin-top:6p
   <div class="card"><h2>Description</h2><textarea id="body"></textarea>
     <div class="row" style="margin-top:8px"><button class="ghost" data-copy="body">Copier la description</button><button class="ghost" id="regen">Régénérer</button></div></div>
   <div id="checkBox"></div>
+  <button class="primary" id="newBottom" style="margin-top:6px">Nouvelle annonce</button>
 </div>
 <div id="toast"></div>
 
