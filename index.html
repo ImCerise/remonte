@@ -107,7 +107,7 @@
 
 <input id="picker" type="file" accept="image/*" multiple hidden>
 
-<div id="editor" hidden>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();</script><div id="editor" hidden>
   <div class="ed-bar"><button id="edCancel" class="link">Annuler</button><b>Ajuster le cadre</b><button id="edDone" class="link strong">OK</button></div>
   <div class="ed-stage"><canvas id="edCanvas"></canvas></div>
   <div class="ed-foot">
