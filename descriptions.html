@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Annonces">
+<title>Remonte Descriptions</title>
+<style>
+:root{--accent:#3b2ff0;--soft:#ecebff;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;color:#0f0f12;background:#fff;padding:calc(var(--t) + 22px) 18px calc(var(--b) + 40px);-webkit-font-smoothing:antialiased}
+h1{font-size:34px;font-weight:800;letter-spacing:-.02em;margin:6px 0 8px}
+.lead{color:#3a3a44;font-size:16px;line-height:1.45;margin:0 0 18px}
+button{font:inherit;border:0;cursor:pointer}
+.primary{display:flex;align-items:center;justify-content:center;width:100%;background:var(--accent);color:#fff;font-weight:600;font-size:18px;padding:16px;border-radius:99px}
+.primary:disabled{opacity:.5}
+.ghost{background:#f2f2f3;color:#0f0f12;font-weight:600;font-size:15px;padding:11px 18px;border-radius:99px}
+.card .ghost{background:#fff;border:1px solid #d9d9de}
+.card{background:#f2f2f3;border-radius:20px;padding:14px;margin:14px 0}
+.card h2{font-size:15px;margin:0 0 8px;font-weight:700}
+label.f{display:block;font-size:13px;color:#555;margin:10px 0 4px}
+textarea,input[type=text],input[type=password],select{width:100%;font:inherit;font-size:16px;border:1px solid #d9d9de;border-radius:12px;padding:10px 12px;background:#fff;color:#0f0f12}
+textarea{min-height:76px;resize:vertical}
+#thumbs{display:flex;gap:8px;overflow-x:auto;padding:4px 0}
+#thumbs div{position:relative;flex:none;width:72px;height:72px;border-radius:12px;overflow:hidden}
+#thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+#thumbs b{position:absolute;top:2px;right:2px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:14px;line-height:22px;text-align:center}
+.row{display:flex;gap:10px}.row>*{flex:1}
+#out{display:none}
+#title,#body{background:#fff}
+#body{min-height:300px;line-height:1.45}
+.warn{background:#fff3df;color:#6b4300;border-radius:14px;padding:11px 14px;font-size:14px;line-height:1.4;margin:10px 0}
+.warn ul{margin:6px 0 0;padding-left:18px}
+.bad{background:#ffe8e8;color:#7a1414}
+#toast{position:fixed;left:50%;top:calc(var(--t) + 12px);transform:translate(-50%,-150%);background:#1d1d22;color:#fff;padding:12px 18px;border-radius:16px;font-size:15px;max-width:90vw;transition:transform .25s;text-align:center;z-index:9}
+#toast.show{transform:translate(-50%,0)}
+#err{color:#b00020;font-size:14px;margin:10px 0;white-space:pre-wrap}
+small{color:#6a6a74;font-size:12.5px;line-height:1.4;display:block;margin-top:6px}
+</style>
+</head>
+<body>
+<h1>Descriptions</h1>
+<p class="lead">Envoie les photos d'un article : tu obtiens un titre, une description vendeuse avec emojis, les défauts visibles et les hashtags.</p>
+
+<div class="card" id="keyCard">
+  <h2>Clé Gemini gratuite (une seule fois par téléphone)</h2>
+  <input type="password" id="key" placeholder="AIza..." autocomplete="off">
+  <small>Crée-la gratuitement sur aistudio.google.com > « Get API key » (compte Google, sans carte bancaire). Elle reste dans ce téléphone et part uniquement vers Google. Offre gratuite limitée en nombre de requêtes par jour. Google peut utiliser les contenus envoyés avec l'offre gratuite pour améliorer ses produits : n'envoie pas de photo où figure quelqu'un.</small>
+  <label class="f">Modèle (à changer si Google retire celui-ci)</label>
+  <input type="text" id="model" autocapitalize="off" autocorrect="off">
+  <div class="row" style="margin-top:10px"><button class="ghost" id="saveKey">Enregistrer la clé</button><button class="ghost" id="delKey">Effacer</button></div>
+</div>
+
+<button class="primary" id="pick">Choisir les photos de l'article</button>
+<input type="file" id="picker" accept="image/*" multiple hidden>
+<div id="thumbs"></div>
+
+<div class="card">
+  <h2>Ce que tu sais de l'article</h2>
+  <label class="f">Marque, taille, mesures, matière, prix (rien n'est inventé si tu laisses vide)</label>
+  <textarea id="info" placeholder="Ex : Zara, taille 38, 100 % coton, longueur 62 cm, acheté 45 €"></textarea>
+  <label class="f">Défauts que tu connais (facultatif, l'IA ajoute ceux qu'elle voit)</label>
+  <textarea id="flaws" placeholder="Ex : petite tache sur la manche gauche"></textarea>
+  <label class="f">Ton</label>
+  <select id="tone"><option value="chaleureux">Chaleureux et vendeur</option><option value="chic">Chic et soigné</option><option value="court">Court et direct</option></select>
+</div>
+
+<button class="primary" id="go" disabled>Générer l'annonce</button>
+<div id="err"></div>
+
+<div id="out">
+  <div class="card"><h2>Titre</h2><input type="text" id="title"><div class="row" style="margin-top:8px"><button class="ghost" data-copy="title">Copier le titre</button></div></div>
+  <div id="flawBox"></div>
+  <div class="card"><h2>Description</h2><textarea id="body"></textarea>
+    <div class="row" style="margin-top:8px"><button class="ghost" data-copy="body">Copier la description</button><button class="ghost" id="regen">Régénérer</button></div></div>
+  <div id="checkBox"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+$('#model').value = localStorage.getItem('remonte_model') || 'gemini-2.5-flash';
+const photos = []; // {url, b64}
+
+const toast = (m, ms = 2600) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), ms); };
+
+// --- clé API
+$('#key').value = localStorage.getItem('remonte_key') || '';
+$('#saveKey').onclick = () => { localStorage.setItem('remonte_key', $('#key').value.trim()); localStorage.setItem('remonte_model', $('#model').value.trim() || 'gemini-2.5-flash'); toast('Clé enregistrée'); refresh(); };
+$('#delKey').onclick = () => { localStorage.removeItem('remonte_key'); $('#key').value = ''; toast('Clé effacée'); refresh(); };
+const apiKey = () => (localStorage.getItem('remonte_key') || '').trim();
+const refresh = () => { $('#go').disabled = !(photos.length && apiKey()); };
+
+// --- photos
+$('#pick').onclick = () => $('#picker').click();
+$('#picker').onchange = async e => {
+  for (const f of [...e.target.files]) {
+    if (photos.length >= 8) { toast('8 photos maximum'); break; }
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.82);
+      photos.push({ url, b64: url.split(',')[1] });
+    } catch { toast('Image illisible : ' + f.name); }
+  }
+  e.target.value = '';
+  drawThumbs(); refresh();
+};
+function drawThumbs() {
+  const box = $('#thumbs'); box.textContent = '';
+  photos.forEach((p, i) => {
+    const d = document.createElement('div');
+    const im = document.createElement('img'); im.src = p.url;
+    const x = document.createElement('b'); x.textContent = '×';
+    x.onclick = () => { photos.splice(i, 1); drawThumbs(); refresh(); };
+    d.append(im, x); box.append(d);
+  });
+}
+
+// --- génération
+const SYSTEM = `Tu rédiges des annonces Vinted en français pour une vendeuse qui revend des vêtements et accessoires.
+RÈGLES
+1. Décris uniquement ce qui est visible sur les photos ou donné dans les infos. N'invente jamais marque, taille, matière, mesures ni composition. Si une information utile manque, ajoute-la dans "a_verifier".
+2. Défauts : signale chaque défaut visible (tache, bouton manquant, boulochage, décoloration, accroc, couture défaite, usure, odeur signalée, etc.) avec sa localisation précise, sur un ton honnête et sans dramatiser. Reprends aussi ceux donnés par la vendeuse. S'il n'y en a pas de visible, écris dans la description « Aucun défaut visible » et ajoute dans "a_verifier" de vérifier l'article de près. La description doit mentionner les défauts : un acheteur informé ne rouvre pas de litige.
+3. Ton vendeur, qui donne envie, avec des emojis pertinents (en début de ligne et dans le texte, sans excès), des lignes courtes et aérées.
+4. Structure de la description : accroche, détails (couleur, coupe, style, matière si connue, détails remarquables), état et défauts, taille et mesures si connues, conseils de port ou d'association, mention du lot ou de l'envoi rapide et soigné.
+5. Termine la description par 10 à 15 hashtags pertinents (type d'article, couleur, style, saison, marque si connue, mots que les acheteuses recherchent), séparés par des espaces.
+6. Titre de 60 caractères maximum : type d'article + marque si connue + atout principal + taille si connue.
+Réponds uniquement avec un objet JSON valide, sans texte autour :
+{"titre": string, "description": string (hashtags inclus, sauts de ligne en \\n), "defauts": [string], "a_verifier": [string]}`;
+
+async function generate() {
+  $('#err').textContent = ''; $('#go').disabled = true; $('#go').textContent = 'Rédaction en cours…';
+  try {
+    const tone = { chaleureux: 'chaleureux et vendeur', chic: 'chic et soigné', court: 'court et direct (description brève)' }[$('#tone').value];
+    const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
+    parts.push({ text:
+      `Infos de la vendeuse : ${$('#info').value.trim() || 'aucune'}\nDéfauts connus : ${$('#flaws').value.trim() || 'aucun indiqué'}\nTon demandé : ${tone}\nRédige l'annonce.` });
+    const model = ($('#model').value.trim() || 'gemini-2.5-flash');
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 6000, temperature: 0.7 }
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || ('Erreur ' + r.status));
+    const cand = j.candidates && j.candidates[0];
+    if (!cand || !cand.content) throw new Error('Réponse bloquée ou vide (' + ((cand && cand.finishReason) || (j.promptFeedback && j.promptFeedback.blockReason) || 'inconnu') + '). Essaie d\'autres photos.');
+    const txt = cand.content.parts.map(b => b.text || '').join('');
+    const m = txt.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('Réponse illisible, réessaie.');
+    show(JSON.parse(m[0]));
+  } catch (e) {
+    $('#err').textContent = 'Échec : ' + e.message;
+  }
+  $('#go').textContent = "Générer l'annonce"; refresh();
+}
+function list(cls, title, arr) {
+  if (!arr || !arr.length) return '';
+  const d = document.createElement('div'); d.className = 'warn ' + cls;
+  const b = document.createElement('b'); b.textContent = title;
+  const ul = document.createElement('ul');
+  arr.forEach(x => { const li = document.createElement('li'); li.textContent = x; ul.append(li); });
+  d.append(b, ul); return d;
+}
+function show(o) {
+  $('#title').value = o.titre || '';
+  $('#body').value = o.description || '';
+  const fb = $('#flawBox'), cb = $('#checkBox'); fb.textContent = ''; cb.textContent = '';
+  const a = list('bad', 'Défauts signalés dans l\'annonce', o.defauts); if (a) fb.append(a);
+  const c = list('', 'À vérifier avant de publier', o.a_verifier); if (c) cb.append(c);
+  $('#out').style.display = 'block';
+  $('#out').scrollIntoView({ behavior: 'smooth' });
+}
+$('#go').onclick = generate;
+$('#regen').onclick = generate;
+document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+  const el = $('#' + b.dataset.copy);
+  try { await navigator.clipboard.writeText(el.value); toast('Copié'); }
+  catch { el.select(); toast('Sélectionné : touche Copier'); }
+});
+refresh();
+</script>
+</body>
+</html>
