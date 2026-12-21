@@ -61,32 +61,22 @@ function priceSchema() {
 }
 
 // --- génération
-const SYSTEM = `Tu rédiges des annonces Vinted en français pour une vendeuse qui revend des vêtements et accessoires.
-RÈGLES
-1. Décris uniquement ce qui est visible sur les photos ou donné dans les infos. N'invente jamais marque, taille, matière, mesures ni composition. Si une information utile manque, ajoute-la dans "a_verifier".
-2. Défauts : signale chaque défaut visible (tache, bouton manquant, boulochage, décoloration, accroc, couture défaite, usure, odeur signalée, etc.) avec sa localisation précise, sur un ton honnête et sans dramatiser. Reprends aussi ceux donnés par la vendeuse. S'il n'y en a pas de visible, écris dans la description « Aucun défaut visible » et ajoute dans "a_verifier" de vérifier l'article de près. La description doit mentionner les défauts : un acheteur informé ne rouvre pas de litige.
-3. Ton vendeur, qui donne envie, avec des emojis pertinents (en début de ligne et dans le texte, sans excès), des lignes courtes et aérées.
-4. Structure de la description : accroche, détails (couleur, coupe, style, matière si connue, détails remarquables), état et défauts, taille et mesures si connues, conseils de port ou d'association, mention du lot ou de l'envoi rapide et soigné.
-5. Termine la description par 10 à 15 hashtags pertinents (type d'article, couleur, style, saison, marque si connue, mots que les acheteuses recherchent), séparés par des espaces.
-6. Titre de 60 caractères maximum : type d'article + marque si connue + atout principal + taille si connue.
-Réponds uniquement avec un objet JSON valide, sans texte autour :
-{"titre": string, "description": string (hashtags inclus, sauts de ligne en \\n), "defauts": [string], "a_verifier": [string]}`;
-
 async function generate() {
   $('#err').textContent = ''; $('#go').disabled = true; $('#go').textContent = 'Rédaction en cours…';
   try {
     const tone = { chaleureux: 'chaleureux et vendeur', chic: 'chic et soigné', court: 'court et direct (description brève)' }[$('#tone').value];
+    const tpl = tplBlock();
     const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
     parts.push({ text:
-      `Infos de la vendeuse : ${$('#info').value.trim() || 'aucune'}\nDéfauts connus : ${$('#flaws').value.trim() || 'aucun indiqué'}\nPrix connus : ${$('#priceInfo').value.trim() || 'aucun'}\nTon demandé : ${tone}\nRédige l'annonce.` + priceAsk() + tplBlock() });
+      `Infos de la vendeuse : ${$('#info').value.trim() || 'aucune'}\nDéfauts connus : ${$('#flaws').value.trim() || 'aucun indiqué'}\nPrix connus : ${$('#priceInfo').value.trim() || 'aucun'}\n${tpl ? '' : 'Ton demandé : ' + tone + '\n'}Rédige l'annonce.` + priceAsk() + tpl });
     const model = ($('#model').value.trim() || 'gemini-3.5-flash-lite');
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
+        systemInstruction: { parts: [{ text: tpl ? STRICT : SYSTEM }] },
         contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: 0.7,
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: tpl ? 0.2 : 0.7,
           responseSchema: { type: 'OBJECT', properties: { ...priceSchema(), titre: { type: 'STRING' }, description: { type: 'STRING' }, defauts: { type: 'ARRAY', items: { type: 'STRING' } }, a_verifier: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['titre', 'description', 'defauts', 'a_verifier'] } }
       })
     });
@@ -112,7 +102,7 @@ function drawTpl() {
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); };
   add('none', 'Aucun (style libre)');
   a.forEach(x => add(x.id, x.name));
-  if (a.length > 1) add('all', 'Tous les modèles (style commun)');
+  if (a.length > 1) add('all', 'Tous (choix automatique du plus adapté)');
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'none';
 }
 function openEd(id) {
@@ -151,9 +141,9 @@ function tplBlock() {
   const v = $('#tplSel').value, a = tpls();
   const use = v === 'all' ? a : a.filter(x => x.id === v);
   if (!use.length) return '';
-  return '\n\nMODÈLE' + (use.length > 1 ? 'S' : '') + ' DE LA VENDEUSE (à suivre fidèlement) :\n'
+  return '\n\nMODÈLE' + (use.length > 1 ? 'S' : '') + ' DE LA VENDEUSE :\n'
     + use.map(x => '--- ' + x.name + ' ---\n' + x.text).join('\n\n')
-    + "\n--- fin du modèle ---\nConsigne : reproduis la structure, l'ordre des sections, le ton (il prime sur le ton demandé plus haut), les emojis, les phrases fixes (livraison, remises, politesse) et le format des hashtags de ce modèle. Remplace uniquement ce qui concerne l'article. Les champs entre [crochets] ou {accolades} se remplissent à partir des photos et des infos ; si une valeur est inconnue, ne l'invente pas et ajoute-la dans a_verifier. Les règles 1 et 2 (rien d'inventé, défauts mentionnés) restent prioritaires sur le modèle. Si plusieurs modèles sont fournis, inspire-toi de leur style commun.";
+    + '\n--- fin du modèle ---\n' + (use.length > 1 ? TPL_MULTI : TPL_ONE);
 }
 drawTpl();
 
