@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s);
 const API='https://generativelanguage.googleapis.com/v1beta/';
-const PROMPT="You are a product photo retoucher for second-hand resale listings. Image 1 is a reference SCENE (wall, light, decor, staging). Image 2 is the real ARTICLE to sell. Produce one realistic portrait photo of the article from image 2 placed in the scene of image 1: same kind of setting, wall, decor and warm soft natural light. If the article is a garment, stage it the same way as in image 1 (hanging on a wooden hanger from the branch). Otherwise place it naturally in the scene. IGNORE any garment or object that is the subject of image 1: only reuse the setting. The article MUST stay strictly identical to image 2: same shape, size proportions, color, pattern, fabric, texture, buttons, zips, labels, logos, stitching, and also its real defects (stains, holes, wear, pilling). Do not redraw, restyle, clean, add or remove anything on the article. You may only improve its brightness, exposure and light so it looks well lit. No text, no watermark, no people.";
+const PROMPT="Edit image 1, a real photo of an article for sale. Replace ONLY the background (wall, floor, surroundings) so that it matches the mood of the reference scene in image 2: warm beige plaster wall, soft sunlight, gentle leaf and window shadows. Keep everything else of image 1 exactly as it is: the article, its hanger and the branch it hangs from, its pose and the way it hangs, the framing, the zoom level, the crop, the camera angle, the position and the size of the article in the frame. Do NOT zoom out, do NOT recompose, do NOT redraw the article. Close-up photos stay close-ups: show only the part of the scene that fits in the original frame (wall, light, shadows). Add the basket, the plant or the wooden floor only if the original framing shows the lower part of the room. The article must stay faithful to image 1: exact same color (never grayer, cooler, more saturated or warmer: keep its true tone), same knit or fabric texture, buttons, stitching, pockets, collar, labels with their exact text and logo, and any real defect. You may make the light on the article slightly brighter and softer, without changing its color. Ignore the garment shown in image 2: use image 2 only for the background atmosphere. Same aspect ratio and orientation as image 1. No added text, no watermark, no people.";
 let fonds=[],sel=null,files=[];
 const key=()=>localStorage.getItem('remonte_key')||'';
 $('#model').value=localStorage.getItem('remonte_imgmodel')||'gemini-2.5-flash-image';
@@ -38,13 +38,17 @@ $('#listM').onclick=async()=>{
     if(l.length&&!l.includes($('#model').value)){$('#model').value=l[0];localStorage.setItem('remonte_imgmodel',l[0])}
   }catch(x){m.textContent='Erreur : '+x.message}};
 
-async function gen(fondBlob,artBlob,extra,withMods){
+const RATIOS=[['1:1',1],['2:3',2/3],['3:2',3/2],['3:4',3/4],['4:3',4/3],['4:5',4/5],['5:4',5/4],['9:16',9/16],['16:9',16/9]];
+async function ratioOf(blob){const b=await createImageBitmap(blob);const r=b.width/b.height;return RATIOS.reduce((m,x)=>Math.abs(x[1]-r)<Math.abs(m[1]-r)?x:m)[0]}
+async function gen(fondBlob,artBlob,extra,level){
+  level=level||0;
   const model=($('#model').value||'').trim();
-  const body={contents:[{parts:[{text:PROMPT+(extra?'\nSeller note: '+extra:'')},{text:'Image 1, scene reference:'},{inlineData:{mimeType:'image/jpeg',data:await b64(fondBlob)}},{text:'Image 2, the article that must stay identical:'},{inlineData:{mimeType:'image/jpeg',data:await b64(artBlob)}}]}],generationConfig:{temperature:.4}};
-  if(withMods)body.generationConfig.responseModalities=['TEXT','IMAGE'];
+  const body={contents:[{parts:[{text:PROMPT+(extra?'\nSeller note: '+extra:'')},{text:'Image 1, the photo to edit:'},{inlineData:{mimeType:'image/jpeg',data:await b64(artBlob)}},{text:'Image 2, background reference only:'},{inlineData:{mimeType:'image/jpeg',data:await b64(fondBlob)}}]}],generationConfig:{temperature:.3}};
+  if(level<2)body.generationConfig.responseModalities=['TEXT','IMAGE'];
+  if(level<1)body.generationConfig.imageConfig={aspectRatio:await ratioOf(artBlob)};
   const r=await fetch(API+'models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key()},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok){const msg=j.error&&j.error.message||('HTTP '+r.status);if(withMods&&r.status===400)return gen(fondBlob,artBlob,extra,false);throw new Error(msg)}
+  if(!r.ok){const msg=j.error&&j.error.message||('HTTP '+r.status);if(level<2&&r.status===400)return gen(fondBlob,artBlob,extra,level+1);throw new Error(msg)}
   const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
   const im=parts.find(p=>p.inlineData||p.inline_data);
   if(!im){const t=parts.map(p=>p.text||'').join(' ').trim();const br=j.promptFeedback&&j.promptFeedback.blockReason;throw new Error(br?'Bloqué : '+br:(t||'Aucune image renvoyée ('+(j.candidates&&j.candidates[0]&&j.candidates[0].finishReason||'?')+')'))}
@@ -65,7 +69,7 @@ async function run(it,fondBlob,extra){
   it.right.innerHTML='<div class="st">Génération en cours… (10 à 40 s)</div>';
   try{
     const art=await shrink(it.file,1280,.85);
-    const out=await gen(fondBlob,art,extra,true);
+    const out=await gen(fondBlob,art,extra,0);
     it.right.textContent='';
     const img=document.createElement('img');img.className='r';img.src=URL.createObjectURL(out);
     const acts=document.createElement('div');acts.className='acts';
