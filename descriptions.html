@@ -148,7 +148,8 @@ async function generate() {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM }] },
         contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 6000, temperature: 0.7 }
+                generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: 0.7,
+          responseSchema: { type: 'OBJECT', properties: { titre: { type: 'STRING' }, description: { type: 'STRING' }, defauts: { type: 'ARRAY', items: { type: 'STRING' } }, a_verifier: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['titre', 'description', 'defauts', 'a_verifier'] } }
       })
     });
     const j = await r.json();
@@ -158,11 +159,30 @@ async function generate() {
     const txt = cand.content.parts.map(b => b.text || '').join('');
     const m = txt.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Réponse illisible, réessaie.');
-    show(JSON.parse(m[0]));
+        if (cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée, réessaie avec moins de photos.');
+    show(parseLoose(txt));
   } catch (e) {
     $('#err').textContent = 'Échec : ' + e.message;
   }
   $('#go').textContent = "Générer l'annonce"; refresh();
+}
+  function parseLoose(txt) {
+  const m = txt.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('Réponse illisible, réessaie.');
+  try { return JSON.parse(m[0]); } catch (e) {}
+  let out = '', inStr = false, esc = false;
+  for (const ch of m[0]) {
+    if (inStr) {
+      if (esc) { out += ch; esc = false; }
+      else if (ch === '\\') { out += ch; esc = true; }
+      else if (ch === '"') { out += ch; inStr = false; }
+      else if (ch === '\n') out += '\\n';
+      else if (ch === '\r') out += '\\r';
+      else if (ch === '\t') out += '\\t';
+      else out += ch;
+    } else { out += ch; if (ch === '"') inStr = true; }
+  }
+  try { return JSON.parse(out); } catch (e) { throw new Error('Réponse mal formée, réessaie (touche Régénérer).'); }
 }
 function list(cls, title, arr) {
   if (!arr || !arr.length) return '';
