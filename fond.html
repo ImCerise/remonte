@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fonds</title>
+<style>
+:root{--accent:#3b2ff0;--soft:#ecebff;--ink:#0f0f12;--mute:#6b6b76;--card:#f2f2f3}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:8px 2px 120px;font-family:-apple-system,system-ui,sans-serif;color:var(--ink);background:#fff;-webkit-font-smoothing:antialiased}
+h1{font-size:32px;font-weight:800;letter-spacing:-.02em;margin:10px 0 6px}
+h2{font-size:18px;margin:22px 0 10px}
+.sub{color:var(--mute);font-size:15px;margin:0 0 14px;line-height:1.4}
+.card{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
+button{font:inherit;border:0;cursor:pointer}
+.primary{display:block;width:100%;background:var(--accent);color:#fff;font-weight:600;font-size:18px;padding:16px;border-radius:99px}
+.primary:disabled{opacity:.45}
+.ghost{background:#fff;color:var(--ink);font-weight:600;font-size:15px;padding:11px 16px;border-radius:99px;border:1px solid #d8d8de}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{min-width:0}
+.fonds{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px}
+.fd{flex:0 0 92px;height:122px;border-radius:14px;background:#ddd center/cover no-repeat;border:3px solid transparent;position:relative}
+.fd.on{border-color:var(--accent)}
+.fd.add{display:grid;place-items:center;background:#fff;border:2px dashed #b9b9c4;color:var(--mute);font-size:13px;text-align:center;line-height:1.3}
+input[type=text]{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid #d8d8de;background:#fff}
+.msg{background:var(--soft);color:#2a2290;border-radius:14px;padding:12px 14px;font-size:14.5px;line-height:1.45;margin:10px 0}
+.err{background:#fdecea;color:#9b1c10}
+.res{display:grid;grid-template-columns:78px 1fr;gap:10px;align-items:start;background:var(--card);border-radius:18px;padding:10px;margin-bottom:12px}
+.res .o{width:78px;border-radius:10px;display:block}
+.res .r{width:100%;border-radius:12px;display:block}
+.res .st{font-size:14px;color:var(--mute);padding:10px 4px}
+.res .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.small{font-size:13px;color:var(--mute)}
+details summary{cursor:pointer;font-weight:600}
+select{font:inherit;font-size:16px;padding:10px;border-radius:12px;border:1px solid #d8d8de;background:#fff;width:100%}
+</style></head>
+<body>
+<h1>Fonds</h1>
+<p class="sub">Choisis un fond, envoie tes photos d'articles : l'IA place l'article dans ce décor et améliore la lumière.</p>
+
+<div id="noKey" class="msg err" hidden>Aucune clé Gemini trouvée. Entre-la dans l'onglet Annonces, volet « Réglages ».</div>
+
+<h2>1. Fond</h2>
+<div class="fonds" id="fonds"></div>
+<input type="file" id="addFd" accept="image/*" hidden>
+<div class="row"><button class="ghost" id="delFd">Supprimer le fond choisi</button></div>
+
+<h2>2. Photos de l'article</h2>
+<input type="file" id="pick" accept="image/*" multiple hidden>
+<button class="ghost" id="pickBtn">Choisir les photos</button>
+<span class="small" id="picked"></span>
+<div class="card" style="margin-top:12px">
+<label class="small">Précision facultative (ex. « chemise accrochée », « posé sur la table »)</label>
+<input type="text" id="extra" placeholder="Laisse vide pour le réglage par défaut">
+</div>
+<button class="primary" id="go" disabled>Embellir</button>
+<div id="msg"></div>
+<div id="results"></div>
+
+<details class="card" style="margin-top:20px">
+<summary>⚙️ Modèle image</summary>
+<p class="small">La génération d'image demande un modèle « image ». La clé est celle de l'onglet Annonces.</p>
+<input type="text" id="model" list="models" autocomplete="off">
+<datalist id="models"></datalist>
+<div class="row"><button class="ghost" id="listM">Chercher les modèles image de ma clé</button></div>
+<div id="mmsg" class="small" style="margin-top:8px"></div>
+</details>
+<p class="small">Compare toujours le résultat à ta photo d'origine (miniature à gauche) : si l'article a changé (couleur, bouton, étiquette, défaut effacé), ne publie pas cette image.</p>
+<script src="fond.js"></script>
+</body></html>
