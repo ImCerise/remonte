@@ -10,7 +10,6 @@ $('#saveKey').onclick = () => { localStorage.setItem('remonte_key', $('#key').va
 $('#delKey').onclick = () => { localStorage.removeItem('remonte_key'); $('#key').value = ''; toast('Clé effacée'); refresh(); };
 const apiKey = () => (localStorage.getItem('remonte_key') || '').trim();
 const refresh = () => { $('#go').disabled = !(photos.length && apiKey()); };
-
 // --- nouvelle annonce / réglages repliés
 function newAd() {
   photos.length = 0; drawThumbs();
@@ -19,8 +18,9 @@ function newAd() {
   $('#out').style.display = 'none';
   refresh(); window.scrollTo({ top: 0, behavior: 'smooth' }); toast('Prêt pour une nouvelle annonce');
 }
-$('#newTop').onclick = newAd; $('#newBottom').onclick = newAd;
-if (!apiKey()) $('#keyCard').open = true;
+['#newTop', '#newBottom'].forEach(s => { const b = $(s); if (b) b.onclick = newAd; });
+const kc = $('#keyCard'); if (kc && !apiKey()) kc.open = true;
+
 // --- photos
 $('#pick').onclick = () => $('#picker').click();
 $('#picker').onchange = async e => {
