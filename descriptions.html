@@ -58,6 +58,20 @@ small{color:#6a6a74;font-size:12.5px;line-height:1.4;display:block;margin-top:6p
 <div id="thumbs"></div>
 
 <div class="card">
+  <h2>Modèle de description</h2>
+  <select id="tplSel"></select>
+  <div class="row" style="margin-top:8px"><button class="ghost" id="tplNew">Nouveau</button><button class="ghost" id="tplEdit">Modifier</button><button class="ghost" id="tplDel">Supprimer</button></div>
+  <div id="tplEditor" hidden>
+    <label class="f">Nom du modèle</label>
+    <input type="text" id="tplName" placeholder="Ex : Robes, Chemises homme...">
+    <label class="f">Colle ici une de tes descriptions préférées, ou ton modèle avec des [crochets] pour les infos à remplir</label>
+    <textarea id="tplText" style="min-height:200px"></textarea>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="tplSave">Enregistrer le modèle</button><button class="ghost" id="tplCancel">Annuler</button></div>
+  </div>
+  <small>L'IA reprend la structure, le ton, les emojis et les phrases fixes du modèle choisi, et remplace les infos de l'article. Les modèles restent dans ce téléphone.</small>
+</div>
+
+<div class="card">
   <h2>Ce que tu sais de l'article</h2>
   <label class="f">Marque, taille, mesures, matière, prix (rien n'est inventé si tu laisses vide)</label>
   <textarea id="info" placeholder="Ex : Zara, taille 38, 100 % coton, longueur 62 cm, acheté 45 €"></textarea>
@@ -81,14 +95,14 @@ small{color:#6a6a74;font-size:12.5px;line-height:1.4;display:block;margin-top:6p
 
 <script>
 const $ = s => document.querySelector(s);
-$('#model').value = localStorage.getItem('remonte_model') || 'gemini-2.5-flash';
+$('#model').value = localStorage.getItem('remonte_model') || 'gemini-3.5-flash-lite';
 const photos = []; // {url, b64}
 
 const toast = (m, ms = 2600) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), ms); };
 
 // --- clé API
 $('#key').value = localStorage.getItem('remonte_key') || '';
-$('#saveKey').onclick = () => { localStorage.setItem('remonte_key', $('#key').value.trim()); localStorage.setItem('remonte_model', $('#model').value.trim() || 'gemini-2.5-flash'); toast('Clé enregistrée'); refresh(); };
+$('#saveKey').onclick = () => { localStorage.setItem('remonte_key', $('#key').value.trim()); localStorage.setItem('remonte_model', $('#model').value.trim() || 'gemini-3.5-flash-lite'); toast('Clé enregistrée'); refresh(); };
 $('#delKey').onclick = () => { localStorage.removeItem('remonte_key'); $('#key').value = ''; toast('Clé effacée'); refresh(); };
 const apiKey = () => (localStorage.getItem('remonte_key') || '').trim();
 const refresh = () => { $('#go').disabled = !(photos.length && apiKey()); };
@@ -122,6 +136,61 @@ function drawThumbs() {
   });
 }
 
+// --- modèles de description
+const tpls = () => { try { return JSON.parse(localStorage.getItem('remonte_tpls') || '[]'); } catch (e) { return []; } };
+const saveTpls = a => localStorage.setItem('remonte_tpls', JSON.stringify(a));
+let editing = null;
+function drawTpl() {
+  const sel = $('#tplSel'), a = tpls(), cur = localStorage.getItem('remonte_tpl_sel') || 'none';
+  sel.textContent = '';
+  const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); };
+  add('none', 'Aucun (style libre)');
+  a.forEach(x => add(x.id, x.name));
+  if (a.length > 1) add('all', 'Tous les modèles (style commun)');
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'none';
+}
+function openEd(id) {
+  const x = id ? tpls().find(t => t.id === id) : null;
+  editing = id || 'new';
+  $('#tplName').value = x ? x.name : '';
+  $('#tplText').value = x ? x.text : '';
+  $('#tplEditor').hidden = false;
+}
+$('#tplSel').onchange = () => localStorage.setItem('remonte_tpl_sel', $('#tplSel').value);
+$('#tplNew').onclick = () => openEd(null);
+$('#tplEdit').onclick = () => {
+  const v = $('#tplSel').value;
+  if (v === 'none' || v === 'all') { toast('Choisis un modèle dans la liste'); return; }
+  openEd(v);
+};
+$('#tplDel').onclick = () => {
+  const v = $('#tplSel').value;
+  if (v === 'none' || v === 'all') { toast('Choisis un modèle dans la liste'); return; }
+  if (!confirm('Supprimer ce modèle ?')) return;
+  saveTpls(tpls().filter(t => t.id !== v));
+  localStorage.setItem('remonte_tpl_sel', 'none');
+  $('#tplEditor').hidden = true; drawTpl(); toast('Modèle supprimé');
+};
+$('#tplSave').onclick = () => {
+  const name = $('#tplName').value.trim(), text = $('#tplText').value.trim();
+  if (!name || !text) { toast('Donne un nom et colle un texte'); return; }
+  const a = tpls(); let id = editing;
+  if (editing === 'new') { id = Date.now().toString(36); a.push({ id, name, text }); }
+  else { const x = a.find(t => t.id === editing); if (x) { x.name = name; x.text = text; } }
+  saveTpls(a); localStorage.setItem('remonte_tpl_sel', id);
+  $('#tplEditor').hidden = true; drawTpl(); toast('Modèle enregistré');
+};
+$('#tplCancel').onclick = () => { $('#tplEditor').hidden = true; };
+function tplBlock() {
+  const v = $('#tplSel').value, a = tpls();
+  const use = v === 'all' ? a : a.filter(x => x.id === v);
+  if (!use.length) return '';
+  return '\n\nMODÈLE' + (use.length > 1 ? 'S' : '') + ' DE LA VENDEUSE (à suivre fidèlement) :\n'
+    + use.map(x => '--- ' + x.name + ' ---\n' + x.text).join('\n\n')
+    + "\n--- fin du modèle ---\nConsigne : reproduis la structure, l'ordre des sections, le ton (il prime sur le ton demandé plus haut), les emojis, les phrases fixes (livraison, remises, politesse) et le format des hashtags de ce modèle. Remplace uniquement ce qui concerne l'article. Les champs entre [crochets] ou {accolades} se remplissent à partir des photos et des infos ; si une valeur est inconnue, ne l'invente pas et ajoute-la dans a_verifier. Les règles 1 et 2 (rien d'inventé, défauts mentionnés) restent prioritaires sur le modèle. Si plusieurs modèles sont fournis, inspire-toi de leur style commun.";
+}
+drawTpl();
+
 // --- génération
 const SYSTEM = `Tu rédiges des annonces Vinted en français pour une vendeuse qui revend des vêtements et accessoires.
 RÈGLES
@@ -140,15 +209,15 @@ async function generate() {
     const tone = { chaleureux: 'chaleureux et vendeur', chic: 'chic et soigné', court: 'court et direct (description brève)' }[$('#tone').value];
     const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
     parts.push({ text:
-      `Infos de la vendeuse : ${$('#info').value.trim() || 'aucune'}\nDéfauts connus : ${$('#flaws').value.trim() || 'aucun indiqué'}\nTon demandé : ${tone}\nRédige l'annonce.` });
-    const model = ($('#model').value.trim() || 'gemini-2.5-flash');
+      `Infos de la vendeuse : ${$('#info').value.trim() || 'aucune'}\nDéfauts connus : ${$('#flaws').value.trim() || 'aucun indiqué'}\nTon demandé : ${tone}\nRédige l'annonce.` + tplBlock() });
+    const model = ($('#model').value.trim() || 'gemini-3.5-flash-lite');
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM }] },
         contents: [{ role: 'user', parts }],
-                generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: 0.7,
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: 0.7,
           responseSchema: { type: 'OBJECT', properties: { titre: { type: 'STRING' }, description: { type: 'STRING' }, defauts: { type: 'ARRAY', items: { type: 'STRING' } }, a_verifier: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['titre', 'description', 'defauts', 'a_verifier'] } }
       })
     });
@@ -157,16 +226,14 @@ async function generate() {
     const cand = j.candidates && j.candidates[0];
     if (!cand || !cand.content) throw new Error('Réponse bloquée ou vide (' + ((cand && cand.finishReason) || (j.promptFeedback && j.promptFeedback.blockReason) || 'inconnu') + '). Essaie d\'autres photos.');
     const txt = cand.content.parts.map(b => b.text || '').join('');
-    const m = txt.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('Réponse illisible, réessaie.');
-        if (cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée, réessaie avec moins de photos.');
+    if (cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée, réessaie avec moins de photos.');
     show(parseLoose(txt));
   } catch (e) {
     $('#err').textContent = 'Échec : ' + e.message;
   }
   $('#go').textContent = "Générer l'annonce"; refresh();
 }
-  function parseLoose(txt) {
+function parseLoose(txt) {
   const m = txt.match(/\{[\s\S]*\}/);
   if (!m) throw new Error('Réponse illisible, réessaie.');
   try { return JSON.parse(m[0]); } catch (e) {}
