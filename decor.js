@@ -275,6 +275,7 @@ async function run() {
 // Régénérer une seule photo : chaque appui essaie une autre façon de reconnaître le mur, puis revient à la première
 const WAYS = ['Version de départ', 'Contours repris plus strictement', 'Article détouré'];
 async function again(it) {
+  if (scene === 'photo') return toast('Mode Embellir : le fond d\'origine est gardé. Pour le changer, touche Auto en haut de la page Décor', 6000);
   if (moving || busy) return toast('Encore un instant, les photos se terminent');
   if ((it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
   busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
@@ -285,7 +286,7 @@ async function again(it) {
       if (!it.trim) { it.src = null; it.png = null; } await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; const cell = new Array(9).fill(0); for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - was[i]), Math.abs(now[i + 1] - was[i + 1]), Math.abs(now[i + 2] - was[i + 2])) > 22) { diff++; const p = i / 4; cell[Math.min(2, p / 240 / 107 | 0) * 3 + (p % 240 / 80 | 0)]++; }
       spot = ['en haut à gauche', 'en haut au milieu', 'en haut à droite', 'à gauche', 'au centre', 'à droite', 'en bas à gauche', 'en bas au milieu', 'en bas à droite'][cell.indexOf(Math.max(...cell))]; // où l'image a le plus changé
     }
-    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(diff < 40 ? 'Aucun défaut repéré. S\'il en reste un, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
+    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Aucun défaut repéré. S\'il en reste un, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
   } catch (e) { toast('Échec : ' + e.message, 5000); }
   busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { mark(false); vue.redraw(it.out); sync(); }
 }

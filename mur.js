@@ -18,8 +18,25 @@ function regions(on, w, h, diag) {
 const median = (px, f) => { const t = []; for (let i = 0, s = Math.max(1, px.length >> 9); i < px.length; i += s) t.push(f(px[i])); return t.sort((a, b) => a - b)[t.length >> 1]; };
 // a, b : les deux analyses de l'article (0 à 255, 1024 × 1024). Rend null si la photo n'a pas de mur uni.
 // how : 1 seconde passe plus stricte sur les contours (bouton Régénérer)
-export const wall = (src, a, b, how = 0) => find(src, a, b, false, how === 1) || find(src, a, b, true, how === 1);
-function find(src, a, b, tint, deep) {
+export const wall = (src, a, b, how = 0) => { const m = find(src, a, b, false, how === 1) || find(src, a, b, true, how === 1); if (m) return m; const c = corners(src); return c && find(src, c, c, false, how === 1, true); };
+// Gros plan que l'analyse ne comprend pas : le mur est la surface claire, lisse et neutre qui part du haut de l'image et s'arrête net contre l'article
+function corners(src) {
+  const w = 320, h = Math.round(src.height * w / src.width), n = w * h, d = pixels(src, w, h).data, map = f => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = f(i); return o; };
+  const I = [0, 1, 2].map(k => blur(map(i => d[i * 4 + k]), w, h, 1)), L = map(i => .3 * I[0][i] + .59 * I[1][i] + .11 * I[2][i]), l = map(i => Math.log(L[i] + 12)), m = blur(l, w, h, 3), q = blur(map(i => l[i] * l[i]), w, h, 3);
+  const sat = i => { const x = Math.max(I[0][i], I[1][i], I[2][i]); return (x - Math.min(I[0][i], I[1][i], I[2][i])) / (x + 20); }, calm = map(i => Math.sqrt(Math.max(0, q[i] - m[i] * m[i]))), top = Math.round(h * .03);
+  const ok = map(i => calm[i] < .045 && sat(i) < .2 && L[i] > 95 ? 1 : 0), on = new Float32Array(n); let area = 0;
+  for (const r of regions(ok, w, h).list) if (r.top <= top && r.n > n * .004) { for (const p of r.px) on[p] = 1; area += r.n; }
+  if (area < n * .008 || area > n * .5) return null;
+  // jusqu'au bord de l'article : même clarté et même teinte que le mur tout proche
+  for (let t = 0; t < 9; t++) { const e = blur(on, w, h, 2), B = fill([...I, l], on, w, h, [3, 8, 24]); let more = 0; for (let i = 0; i < n; i++) if (!on[i] && e[i] > .02 && Math.abs(l[i] - B[3][i]) < .16 && [0, 1, 2].every(k => Math.abs(I[k][i] / (L[i] + 8) - B[k][i] / (Math.exp(B[3][i]) - 4)) < .05)) { on[i] = 1; more++; } if (!more) break; }
+  const s = blur(on, w, h, 1); let edge = 0, sharp = 0, low = 0; for (let i = 0; i < n; i++) on[i] = s[i] > .5 ? 1 : 0;
+  // le bord doit être franc presque partout, et le mur rester en haut : sinon c'est peut-être un tissu clair
+  for (let i = 0; i < n; i++) { if (!on[i]) continue; const x = i % w, y = i / w | 0; low = Math.max(low, y); if (x < 8 || x > w - 9 || y < 8 || y > h - 9) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1]]) if (!on[i + dx + dy * w]) { edge++; const o = i + (dx + dy * w) * 6, c = i - (dx + dy * w) * 3; let t = Math.abs(m[o] - m[c]); for (let k = 0; k < 3; k++) t += Math.abs(I[k][o] / (L[o] + 8) - I[k][c] / (L[c] + 8)); if (t > .22) sharp++; } }
+  if (window.__c) console.log('SEEDS coins', (area / n).toFixed(3), 'bas', (low / h).toFixed(2), 'net', (sharp / edge).toFixed(2), edge);
+  if (edge < 40 || sharp < edge * .85 || low > h * .7) return null;
+  const out = new Uint8ClampedArray(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) out[y * N + x] = on[Math.min(h - 1, y * h / N | 0) * w + (x * w / N | 0)] ? 0 : 255; return out;
+}
+function find(src, a, b, tint, deep, given) { // given : mur déjà trouvé par ses coins
   const w = 640, h = Math.round(src.height * 640 / src.width), n = w * h, d = pixels(src, w, h).data, map = f => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = f(i); return o; };
   const I = [0, 1, 2].map(k => map(i => d[i * 4 + k])), lum = c => map(i => .3 * c[0][i] + .59 * c[1][i] + .11 * c[2][i]), L = lum(I), l = map(i => Math.log(L[i] + 12));
   const near = v => map(i => v[Math.min(N - 1, ((i / w | 0) + .5) * N / h | 0) * N + Math.min(N - 1, (i % w + .5) * N / w | 0)] / 255), A = near(a), C = near(b);
@@ -29,19 +46,19 @@ function find(src, a, b, tint, deep) {
   const lo = map(i => Math.min(A[i], C[i])), hi = map(i => Math.max(A[i], C[i]));
   const l3 = blur(l, w, h, 3), ll = blur(map(i => l[i] * l[i]), w, h, 3), tx = map(i => Math.sqrt(Math.max(0, ll[i] - l3[i] * l3[i]))), l2 = blur(l, w, h, 2), l6 = blur(l, w, h, 6), mid = blur(map(i => (l2[i] - l6[i]) ** 2), w, h, 6); // grain fin et relief moyen
   const Is = I.map(c => blur(c, w, h, 2)), Ls = lum(Is), sat = i => { const x = Math.max(Is[0][i], Is[1][i], Is[2][i]); return (x - Math.min(Is[0][i], Is[1][i], Is[2][i])) / (x + 20); };
-  const st = blur(map(i => mid[i] < (tint ? .0009 : .00024) && tx[i] < .085 && lo[i] < .6 && L[i] > 30 && sat(i) < .26 ? 1 : 0), w, h, 2), seeds = regions(st.map(v => v > .75 ? 1 : 0), w, h).list.filter(r => r.n > 60).sort((p, q) => (tint ? q.edge - p.edge : 0) || q.n - p.n);
+  const st = blur(map(i => mid[i] < (tint ? .0009 : .00024) && tx[i] < .085 && lo[i] < .6 && L[i] > 30 && sat(i) < .26 ? 1 : 0), w, h, 2), seeds = regions(given ? lo.map(v => v < .1 ? 1 : 0) : st.map(v => v > .75 ? 1 : 0), w, h).list.filter(r => r.n > 60).sort((p, q) => (tint ? q.edge - p.edge : 0) || q.n - p.n);
   if (!seeds.length || (tint && !seeds[0].edge)) return null;
   const roof = p => { for (let k = 3, v = p - 3 * w; k < 70 && v >= 0; k++, v -= w) if (!W[v]) return true; return false; }; // quelque chose de gardé juste au-dessus
   const W = new Float32Array(n), paint = (px, v) => { for (const p of px) W[p] = v; }; paint(seeds[0].px, 1);
   // écart de teinte et de clarté avec le mur connu le plus proche
   const gap = (S, LS, rs) => { const B = fill(I, W, w, h, rs), LB = lum(B); return { dc: i => { let t = 0; for (let k = 0; k < 3; k++) t += (S[k][i] / (LS[i] + 8) - B[k][i] / (LB[i] + 8)) ** 2; return Math.sqrt(t); }, dl: i => Math.log((LS[i] + 8) / (LB[i] + 8)) }; };
-  let todo = seeds.slice(1);
+  let todo = seeds.slice(1); if (given) { for (const r of todo) paint(r.px, 1); todo = []; }
   for (let t = 0; t < 3 && todo.length; t++) {
     const g = gap(Is, Ls, [10, 40, 120, 400]), rest = [];
     for (const r of todo) { const m = median(r.px, g.dl); if (median(r.px, g.dc) < .1 && m > -.6 && m < .45 && median(r.px, i => hi[i]) < .75) paint(r.px, 1); else rest.push(r); }
     if (rest.length === todo.length) break; todo = rest;
   }
-  let cover = 0; for (let i = 0; i < n; i++) cover += W[i]; cover /= n; if (cover < (tint ? .015 : .06)) {
+  let cover = 0; for (let i = 0; i < n; i++) cover += W[i]; cover /= n; if (!given && cover < (tint ? .015 : .06)) {
     // gros plan : un petit coin de mur suffit si la seconde analyse est nette et tombe d'accord avec lui
     if (tint || cover < .008) return null; let out = 0, both = 0, bad = 0, vague = 0; for (let i = 0; i < n; i++) { const v = C[i]; if (v < .15) { out++; both += W[i]; } else if (v > .8) bad += W[i]; else vague++; }
     if (vague > n * .03 || both < out * .7 || bad > cover * n * .05) return null;
