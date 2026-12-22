@@ -35,4 +35,16 @@ onShow('series', drawSeries);
 if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) $('#install').hidden = false;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+// --- mise à jour : l'iPhone garde l'app ouverte en mémoire, on compare donc sa version à celle en ligne à chaque retour
+const VERSION = '4';
+let next = '';
+const at = () => !$('#s-home').hidden && $('#viewer').hidden && $('#cropEditor').hidden && !$('dialog[open]') && !decor.working();
+const renew = () => { try { if (sessionStorage.remonte_maj === next) return; sessionStorage.remonte_maj = next; } catch { return; } location.reload(); };
+async function check() {
+  if (document.hidden) return;
+  try { const t = await (await fetch('app.js?t=' + Date.now(), { cache: 'no-store' })).text(), v = (t.match(/const VERSION = '([^']+)'/) || [])[1]; if (!v || v === VERSION) return; next = v; $('#renew').hidden = false; if (at()) renew(); } catch { /* pas de réseau */ }
+}
+$('#version').textContent = 'Version ' + VERSION;
+$('#renew').onclick = () => { if (decor.working()) return toast('Encore un instant, les photos se terminent'); try { delete sessionStorage.remonte_maj; } catch { /* rien */ } renew(); };
+document.addEventListener('visibilitychange', check); addEventListener('pageshow', e => { if (e.persisted) check(); }); setTimeout(check, 3000);
 go('home');

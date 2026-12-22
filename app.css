@@ -113,3 +113,4 @@ dialog{border:0;color:inherit;width:100%;max-width:560px;margin:auto auto 0;padd
 #deTools{display:grid;grid-template-columns:1fr 1fr}.panel{min-height:112px}.line .pill{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .pic .again{position:absolute;right:0;bottom:0;width:44px;height:44px;display:grid;place-items:center}.again svg{width:30px;height:30px;padding:6px;border-radius:50%;background:#fff;color:var(--ink)}
 .pic.redo canvas,#vStage.redo canvas{animation:wait .9s ease-in-out infinite alternate}#vAgain{display:inline-flex;align-items:center;gap:6px;margin-left:auto}#vAgain[hidden]{display:none}#vAgain svg{width:20px;height:20px}
+#version{text-align:center;font-size:13px;opacity:.65;margin:14px 0 0}#renew{display:block;width:100%;margin:0 0 12px}#renew[hidden]{display:none}

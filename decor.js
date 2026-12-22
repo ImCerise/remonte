@@ -326,6 +326,7 @@ async function choose(v) {
   if (items.some(i => !i.done && !i.err)) run();
 }
 let turn = 0, moving = false; // décor en train de changer : on n'enregistre pas un mélange de deux décors
+export const working = () => moving || busy;
 const early = () => (moving || busy) && (toast('Encore un instant, les photos se terminent'), true);
 async function redrawChips() {
   const vals = ['auto', 'photo', 'decor-mur.jpg', 'decor-branche.jpg', 'decor-gros.jpg', ...customs.map(c => c.url)];

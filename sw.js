@@ -7,7 +7,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', e => {
   const r = e.request;
-  if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
+  if (r.method !== 'GET' || new URL(r.url).origin !== location.origin || r.url.includes('app.js?t=')) return;
   e.respondWith((async () => {
     try {
       const res = await fetch(r.url, { cache: 'no-store', redirect: r.mode === 'navigate' ? 'manual' : 'follow' });

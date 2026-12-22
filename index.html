@@ -39,6 +39,7 @@
 <main>
 <section class="screen" id="s-home">
   <header class="top"><h1>Remonte</h1><button class="round soft" id="gear" aria-label="Réglages"><svg><use href="#i-gear"/></svg></button></header>
+  <button id="renew" class="chip" hidden>Mettre à jour l'application</button>
   <div class="tiles">
     <button class="tile t1" data-go="crop"><span>Recadrer</span>
       <svg viewBox="0 0 120 100"><rect x="30" y="14" width="60" height="72" rx="14" fill="#fff" opacity=".22"/><path d="M47 38l8-5c3 4 7 4 10 0l8 5 9 11-8 6-3-3v22a3 3 0 0 1-3 3H52a3 3 0 0 1-3-3V52l-3 3-8-6z" fill="#fff"/><path d="M16 28V16a10 10 0 0 1 10-10h10M104 72v12a10 10 0 0 1-10 10H84" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/></svg></button>
@@ -50,6 +51,7 @@
       <svg viewBox="0 0 120 100"><rect x="16" y="26" width="46" height="58" rx="12" fill="#6cc49a" transform="rotate(-12 39 55)"/><rect x="36" y="20" width="46" height="58" rx="12" fill="#2f9f6d"/><rect x="56" y="18" width="46" height="58" rx="12" fill="#fff" transform="rotate(12 79 47)"/><path d="M68 52c3-11 15-16 25-9-2 11-14 17-25 9z" fill="#2f9f6d"/></svg></button>
   </div>
   <p id="install" hidden>Pour l'installer : <svg><use href="#i-share"/></svg> puis « Sur l'écran d'accueil »</p>
+  <p id="version"></p>
 </section>
 
 <section class="screen" id="s-crop" hidden>
