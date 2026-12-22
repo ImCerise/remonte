@@ -72,17 +72,23 @@ async function cut(src, nets, how) {
     const g = grab(x => x.drawImage(flat(mur.keep, mur), 0, 0, N, N)); for (let i = 0; i < a.length; i++) a[i] = g[i * 4 + 3];
   }
   const lb = mur && mur.limb && grab(x => x.drawImage(flat(mur.limb, mur), 0, 0, N, N)); // une branche qui touche le haut n'est pas un gros plan
+  const crumb = specks(a); // miettes isolées : elles ne comptent pas pour placer l'article
   let area = 0, top = N, bot = 0, left = N, right = 0, bT = 0, bB = 0, side = 0;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128) {
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128 && !crumb[(y >> 2) * 256 + (x >> 2)]) {
     if ((x < 6 || x > N - 7) && y < N * .35) side++; if (lb && lb[(y * N + x) * 4 + 3] > 60) continue;
     area++; if (y < top) top = y; if (y > bot) bot = y; if (x < left) left = x; if (x > right) right = x;
     if (y < 6) bT++; if (y > N - 7) bB++;
   }
   if (area < N * N * .01) throw new Error('Article non trouvé sur la photo');
   // haut de l'article au centre (crochet du cintre)
-  let hx = 0, hc = 0; for (let y = top; y < Math.min(N, top + 12); y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128 && !(lb && lb[(y * N + x) * 4 + 3] > 60)) { hx += x; hc++; }
+  let hx = 0, hc = 0; for (let y = top; y < Math.min(N, top + 12); y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128 && !crumb[(y >> 2) * 256 + (x >> 2)] && !(lb && lb[(y * N + x) * 4 + 3] > 60)) { hx += x; hc++; }
   const full = canvas(src.width, src.height), fx = full.getContext('2d'); fx.imageSmoothingQuality = 'high'; fx.drawImage(gray(a), 0, 0, full.width, full.height);
   return { nets: nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur || lone, limb: mur && mur.limb && flat(mur.limb, mur), box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12 };
+}
+function specks(a) {
+  const S = 256, on = new Uint8Array(S * S), id = new Int32Array(S * S), out = new Uint8Array(S * S), q = new Int32Array(S * S), size = [0]; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128) on[(y >> 2) * S + (x >> 2)] = 1;
+  for (let s = 0; s < on.length; s++) { if (!on[s] || id[s]) continue; const k = size.length; let i = 0, b = 0; q[b++] = s; id[s] = k; while (i < b) { const p = q[i++], x = p % S; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const v = p + dy * S + dx; if (x + dx >= 0 && x + dx < S && v >= 0 && v < on.length && on[v] && !id[v]) { id[v] = k; q[b++] = v; } } } size.push(b); }
+  const max = Math.max(...size); for (let i = 0; i < out.length; i++) if (id[i] && size[id[i]] < max * .006) out[i] = 1; return out;
 }
 // zones où l'analyse hésite d'une maille à l'autre (carreaux, tissu de la couleur du mur) : l'intérieur de l'article est rebouché
 function solid(a) {
@@ -298,7 +304,7 @@ async function again(it) {
       if (!it.trim) { it.src = null; it.png = null; } await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; const cell = new Array(9).fill(0); for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - was[i]), Math.abs(now[i + 1] - was[i + 1]), Math.abs(now[i + 2] - was[i + 2])) > 22) { diff++; const p = i / 4; cell[Math.min(2, p / 240 / 107 | 0) * 3 + (p % 240 / 80 | 0)]++; }
       spot = ['en haut à gauche', 'en haut au milieu', 'en haut à droite', 'à gauche', 'au centre', 'à droite', 'en bas à gauche', 'en bas au milieu', 'en bas à droite'][cell.indexOf(Math.max(...cell))]; // où l'image a le plus changé
     }
-    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Aucun défaut repéré. S\'il en reste un, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
+    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Je ne trouve rien d\'autre à corriger. S\'il reste un défaut, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
   } catch (e) { toast('Échec : ' + e.message, 5000); }
   busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { mark(false); vue.redraw(it.out); sync(); }
 }
