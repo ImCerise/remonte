@@ -25,8 +25,8 @@ const stop = () => { worker && worker.terminate(); worker = null; jobs = {}; };
 const grab = fn => { const c = canvas(N, N), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; fn(x); return x.getImageData(0, 0, N, N).data; };
 const gray = a => { const c = canvas(N, N), d = new ImageData(N, N); for (let i = 0; i < a.length; i++) { d.data[i * 4 + 3] = a[i]; } c.getContext('2d').putImageData(d, 0, 0); return c; };
 // La photo est analysée avec une marge couleur mur : sans elle, les gros plans perdent des morceaux.
-async function look(src, wall, PY) {
-  const PX = 2 * PY, SX = 1 / (1 + 2 * PX), SY = 1 / (1 + 2 * PY);
+async function look(src, wall, PY, PX = 2 * PY) {
+  const SX = 1 / (1 + 2 * PX), SY = 1 / (1 + 2 * PY);
   const a = await ask(new Uint8ClampedArray(grab(x => { x.fillStyle = `rgb(${wall.map(Math.round)})`; x.fillRect(0, 0, N, N); x.drawImage(src, PX * SX * N, PY * SY * N, SX * N, SY * N); })));
   const d = grab(x => x.drawImage(gray(a), PX * SX * N, PY * SY * N, SX * N, SY * N, 0, 0, N, N));
   for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
@@ -43,11 +43,23 @@ function edgeColor(px) {
 }
 const flat = (v, { w, h }) => { const c = canvas(w, h), d = new ImageData(w, h); v.forEach((a, i) => { d.data[i * 4 + 3] = a * 255; }); c.getContext('2d').putImageData(d, 0, 0); return c; };
 // nets : les deux analyses déjà faites, gardées pour rouvrir la photo sans tout recalculer
+// part du pourtour de la photo prise pour l'article : presque tout = l'analyse a confondu la photo entière avec un objet
+function rim(a) { let t = 0, n = 0; const e = N * .05 | 0; for (let y = e; y < N - e; y += 2) for (let x = e; x < N - e; x += 2) if (x < 2 * e || x > N - 2 * e || y < 2 * e || y > N - 2 * e) { n++; t += a[y * N + x] > 100; } return t / n; }
+// vêtement entier devant un mur : l'analyse est nette, le mur fait presque tout le tour et les deux avis concordent
+function around(src, c) {
+  let vague = 0; for (let i = 0; i < c.length; i++) vague += c[i] > 40 && c[i] < 215; const m = wall(src, c, c); if (!m) return false;
+  const { w, h, keep, limb } = m; let art = 0, miss = 0, more = 0, edge = 0, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, k = keep[i] && !(limb && limb[i]), v = c[Math.min(N - 1, y * N / h | 0) * N + Math.min(N - 1, x * N / w | 0)]; if (k) art++; if (v > 200 && !keep[i]) miss++; if (v < 40 && k) more++; if (y > h * .3 && (x < w * .04 || x > w * .96 || y > h * .96)) { n++; edge += k; } }
+  return vague < c.length * .1 && edge < n * .15 && miss < art * .05 && more < art * .15;
+}
 async function cut(src, nets, how) {
   const px = grab(x => x.drawImage(src, 0, 0, N, N)), a = nets ? nets[0].slice() : await look(src, edgeColor(px), .18);
+  let again = false; if ((!nets || how) && rim(a) > .9) { // on recommence sans marge ; gardé seulement si un vrai mur apparaît derrière (un gros plan de tissu reste entier)
+    const c = await look(src, edgeColor(px), 0, Math.max(0, (src.height / src.width - 1) / 2)); if (around(src, c)) { a.set(c); nets = null; again = true; }
+  }
   let unsure = 0; for (let i = 0; i < a.length; i++) if (a[i] > 30 && a[i] < 225) unsure++;
   let lo = .2, hi = .55, vague = false; const one = a.slice(); let two = one;
-  if (unsure > a.length * .03) { // gros plan : second passage avec la vraie couleur du mur
+  if (!again && unsure > a.length * .03) { // gros plan : second passage avec la vraie couleur du mur
     const ch = [[], [], []]; for (let i = 0; i < a.length; i += 37) if (a[i] < 8) for (let k = 0; k < 3; k++) ch[k].push(px[i * 4 + k]);
     if (ch[0].length > 200) { const b = nets ? nets[1].slice() : await look(src, ch.map(c => c.sort((p, q) => p - q)[c.length >> 1]), .1); two = b.slice(); const wob = b.reduce((n, v) => n + (v > 60 && v < 195), 0); if (wob < b.length * .075) { a.set(b); lo = .4; hi = .65; } else { vague = true; for (let i = 0; i < a.length; i++) if (b[i] > 190) a[i] = Math.max(a[i], b[i]); } } // second avis hésitant : on garde le premier, complété par ce dont le second est sûr
   }
@@ -211,9 +223,15 @@ async function refresh(it) { await ensure(it); it.stale = false; it.out = await 
 const HOT = 5; let hot = [];
 const pack = a => new Promise((ok, ko) => gray(a).toBlob(b => b ? ok(b) : ko(new Error('Image trop lourde')), 'image/png'));
 const unpack = async b => { const i = await createImageBitmap(b), d = grab(x => x.drawImage(i, 0, 0)), a = new Uint8ClampedArray(N * N); for (let k = 0; k < a.length; k++) a[k] = d[k * 4 + 3]; i.close && i.close(); return a; };
+// liseré clair laissé sur les côtés par l'affichage de Vinted : quelques colonnes très différentes de leurs voisines
+function trimEdges(c) {
+  const w = c.width, h = c.height, x = c.getContext('2d', { willReadFrequently: true }), S = 10;
+  const cut = left => { const d = x.getImageData(left ? 0 : w - 3 * S, 0, 3 * S, h).data, at = (y, k) => (y * 3 * S + (left ? k : 3 * S - 1 - k)) * 4, gap = (p, q) => { let t = 0, n = 0; for (let y = 0; y < h; y += 3) { const a = at(y, p), b = at(y, q); t += Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]); n += 3; } return t / n; }; return gap(0, S) > 14 && gap(0, S) > 2.2 * gap(S, 2 * S) ? S : 0; };
+  const l = cut(true), r = cut(false); if (!l && !r) return c; const o = canvas(w - l - r, h); o.getContext('2d').drawImage(c, -l, 0); return o;
+}
 async function ensure(it) {
   hot = [it, ...hot.filter(i => i !== it && items.includes(i))];
-  if (!it.src) it.src = await toCanvas(it.f, 1600);
+  if (!it.src) { it.src = await toCanvas(it.f, 1600); if (it.trim || !it.png) { it.src = trimEdges(it.src); it.trim = true; } }
   if (!it.mask) {
     const nets = it.png && await Promise.all(it.png.map(unpack)), res = await cut(it.src, nets && (nets[1] ? nets : [nets[0], nets[0]]), it.how).catch(e => { if (scene !== 'photo') throw e; }); if (!res) return; // « Embellir » marche aussi sans réseau
     const { nets: got, ...r } = res; Object.assign(it, r); it.plain = null; it.base = it.mask; it.art = null;
@@ -226,7 +244,7 @@ async function trim() { for (const it of hot.slice(HOT)) if (it.done && !vue.ope
 const state = it => ({ o: { ...it.o }, mode: it.mode, raw: !!it.raw, hand: !!it.hand, touch: !!it.touch, strokes: it.strokes.slice() });
 async function save(it) {
   if (!items.includes(it)) return; if (it.done && !it.jpg && it.out) it.jpg = await toBlob(it.out);
-  if (items.includes(it)) await keep({ id: 'decor' + it.id, kind: 'decor', ord: it.id, f: it.f, png: it.png, jpg: it.done ? it.jpg : null, st: state(it), info: { how: it.how, col: it.col, close: it.close, hung: it.hung, flat: it.flat, box: it.box } });
+  if (items.includes(it)) await keep({ id: 'decor' + it.id, kind: 'decor', ord: it.id, f: it.f, png: it.png, jpg: it.done ? it.jpg : null, st: state(it), info: { how: it.how, trim: it.trim, col: it.col, close: it.close, hung: it.hung, flat: it.flat, box: it.box } });
 }
 const picture = async it => it.out || toCanvas(it.jpg, 1600);
 async function restore() {
@@ -251,18 +269,19 @@ async function run() {
   busy = false; status(''); stop(); draw();
 }
 // Régénérer une seule photo : chaque appui essaie une autre façon de reconnaître le mur, puis revient à la première
-const WAYS = ['Mur reconnu automatiquement', 'Mur reconnu à la couleur', 'Article détouré'];
+const WAYS = ['Version de départ', 'Contours repris plus strictement', 'Article détouré'];
 async function again(it) {
   if (moving || busy) return toast('Encore un instant, les photos se terminent');
   if ((it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
   busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
   try {
-    await ensure(it); const shot = c => { const t = canvas(48, 64); t.getContext('2d').drawImage(c, 0, 0, 48, 64); return t.getContext('2d').getImageData(0, 0, 48, 64).data; }, was = shot(it.out || await picture(it)); let diff = 0;
-    for (let k = 0; k < 3 && diff < 1; k++) { // on saute les essais qui donnent la même image
+    await ensure(it); const shot = c => { const t = canvas(240, 320), x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 240, 320); return x.getImageData(0, 0, 240, 320).data; }, was = shot(it.out || await picture(it)); let diff = 0, spot = '';
+    for (let k = 0; k < 3 && diff < 40; k++) { // on saute les essais qui donnent la même image
       it.how = ((it.how || 0) + 1) % 3; Object.assign(it, { mask: null, base: null, art: null, plain: null, limb: null, mode: null, strokes: [], hist: [], raw: false, hand: false, touch: false, o: { ...DEF } });
-      if (!it.out && !it.src) it.src = await toCanvas(it.f, 1600); await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; for (let i = 0; i < now.length; i++) diff += Math.abs(now[i] - was[i]) / now.length;
+      if (!it.trim) { it.src = null; it.png = null; } await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; const cell = new Array(9).fill(0); for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - was[i]), Math.abs(now[i + 1] - was[i + 1]), Math.abs(now[i + 2] - was[i + 2])) > 22) { diff++; const p = i / 4; cell[Math.min(2, p / 240 / 107 | 0) * 3 + (p % 240 / 80 | 0)]++; }
+      spot = ['en haut à gauche', 'en haut au milieu', 'en haut à droite', 'à gauche', 'au centre', 'à droite', 'en bas à gauche', 'en bas au milieu', 'en bas à droite'][cell.indexOf(Math.max(...cell))]; // où l'image a le plus changé
     }
-    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(diff < 1 ? 'Même résultat : c\'est le meilleur trouvé' : `Essai ${it.how + 1} sur 3 : ${WAYS[it.how]}`, 3500);
+    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(diff < 40 ? 'Aucun défaut repéré. S\'il en reste un, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
   } catch (e) { toast('Échec : ' + e.message, 5000); }
   busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { vue.redraw(it.out); sync(); }
 }

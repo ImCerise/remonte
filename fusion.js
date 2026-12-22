@@ -42,7 +42,9 @@ export function fuse(src, mask, sure, thin) {
   if (lost < had * .025) m = cleaned; // au-delà, c'est du tissu de la couleur du mur : on ne retire rien
   // 2. couleurs du tissu et du mur de part et d'autre du bord
   e = blur(m, w, h, R(3)); core = map(i => e[i] > .97 ? 1 : 0); bg = map(i => e[i] < .02 ? 1 : 0);
-  F = fill(I, core, w, h, [R(3), R(8), R(30)]); B = fill(I, bg, w, h, [R(3), R(8), R(40), R(200)]); const soft = blur(m, w, h, R(1.6));
+  // bretelle, lien, barre de cintre : trop minces pour avoir un cœur, ils fournissent eux-mêmes leur couleur
+  const slim = blur(m, w, h, 1), by = blur(core, w, h, R(6)); core = map(i => core[i] || (by[i] < .002 && slim[i] > .93) ? 1 : 0);
+  F = fill(I, core, w, h, [R(3), R(8), R(30), R(200)]); B = fill(I, bg, w, h, [R(3), R(8), R(40), R(200)]); const soft = blur(m, w, h, R(1.6));
   // 3. vraie ombre : clarté du mur près de l'article comparée au mur alentour
   const open = map(i => (1 - soft[i]) ** 2 + 1e-4), near = fill([L], open, w, h, [R(2), R(6), R(24), R(80)])[0], bright = map(i => bg[i] * L[i] * L[i] / 65025 + 1e-6), far = fill([L], bright, w, h, [R(90), R(240)])[0];
   let dev = 0, dn = 0; for (let i = 0; i < n; i += 7) if (bg[i] && wide[i] < .001) { const d = Math.log((near[i] + 8) / (far[i] + 8)); dev += Math.max(d, -d * .5) ** 2; dn++; }
