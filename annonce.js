@@ -1,5 +1,6 @@
-/* global SYSTEM, STRICT, TPL_ONE, TPL_MULTI, BUILT */
+/* global SYSTEM, STRICT, TPL_ONE, TPL_MULTI, BUILT, OLD_MIEN */
 import { $, $$, el, icon, toast, pick, go, toCanvas, sheet, keep, drop, kept, onShow } from './lib.js';
+import { brief, fix } from './taille.js';
 const DEFAULT = 'gemini-3.5-flash-lite', LS = localStorage;
 let photos = [], editing = null, working = false;
 export const apiKey = () => (LS.getItem('remonte_key') || '').trim();
@@ -73,22 +74,22 @@ async function write() {
   if (!apiKey()) { $('#key').value = ''; sheet('#settings', true); toast('Ajoute ta clé Gemini pour écrire l\'annonce'); return; }
   working = true; $('#adErr').hidden = true; $$('.write').forEach(b => { b.disabled = true; b.classList.add('busy'); });
   try {
-    const tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
+    const info = $('#info').value.trim(), tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
     const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
-    parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${$('#info').value.trim() || 'aucune'}\nUn défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + (price ? PRICE : '') + tpl });
+    parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${$('#info').value.trim() || 'aucune'}\nUn défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + brief(info) + (price ? PRICE : '') + tpl });
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model()) + ':generateContent', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: tpl ? STRICT : SYSTEM }] }, contents: [{ role: 'user', parts }],
         generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: tpl ? .2 : .7,
-          responseSchema: { type: 'OBJECT', properties: { ...(price ? { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } } } : {}), titre: S, description: S, defauts: A, a_verifier: A }, required: ['titre', 'description', 'defauts', 'a_verifier'] } }
+          responseSchema: { type: 'OBJECT', properties: { ...(price ? { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } } } : {}), public: { type: 'STRING', enum: ['femme', 'homme', 'mixte', 'enfant', 'objet'] }, coupe: { type: 'STRING', enum: ['normale', 'ample', 'sans objet'] }, titre: S, description: S, defauts: A, a_verifier: A }, required: ['public', 'coupe', 'titre', 'description', 'defauts', 'a_verifier'] } }
       })
     });
     const j = await r.json(); if (!r.ok) throw new Error(j.error && j.error.message || 'Erreur ' + r.status);
     const c = j.candidates && j.candidates[0];
     if (!c || !c.content) throw new Error('Google a bloqué la réponse (' + (c && c.finishReason || j.promptFeedback && j.promptFeedback.blockReason || 'inconnu') + '). Essaie d\'autres photos.');
     if (c.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée. Réessaie avec moins de photos.');
-    show(parse(c.content.parts.map(p => p.text || '').join('')), price);
+    show(fix(parse(c.content.parts.map(p => p.text || '').join('')), info), price);
   } catch (e) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; }
   working = false; $$('.write').forEach(b => { b.disabled = false; b.classList.remove('busy'); });
 }
@@ -142,6 +143,7 @@ export function init() {
     $('#key').value = apiKey(); $('#model').value = model(); drawTpl(); toast(got.length > 1 ? got.length + ' modèles et ta clé récupérés' : 'Réglages récupérés');
   };
   if (!LS.getItem('remonte_tpl_v1')) { if (LS.getItem('remonte_tpl_sel') === 'none') LS.removeItem('remonte_tpl_sel'); LS.setItem('remonte_tpl_v1', '1'); } // une seule fois : ton modèle devient le choix de départ
+  if (own().some(t => squash(t.text) === squash(OLD_MIEN))) { const gone = own().filter(t => squash(t.text) === squash(OLD_MIEN)).map(t => t.id); saveTpls(own().filter(t => !gone.includes(t.id))); if (gone.includes(LS.getItem('remonte_tpl_sel'))) LS.setItem('remonte_tpl_sel', 'mien'); }
   drawTpl(); restore();
 }
 const TAG = 'REMONTE1:';

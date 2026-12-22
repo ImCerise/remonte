@@ -114,6 +114,8 @@ function find(src, a, b, tint, deep, given) { // given : mur déjà trouvé par 
   if (limb && hook({ keep, limb, thin, was: first.keep, w, h, side })) best = best || true;
   if (limb && !done && stem({ keep, limb, thin, w, h })) best = best || true;
   if (limb && !done && steel({ keep, limb, thin, w, h, I1 })) best = best || true;
+  if (limb && !done) groom({ keep, limb, thin, w, h, I1 });
+  if (limb && !done && bridge({ keep, limb, thin, w, h, I1 })) best = best || true;
   return { w, h, cover, wire: !!best, thin, keep, limb };
 }
 // Le crochet ne disparaît jamais : si le cintre ne touche plus la branche, on reprend dans la photo ce qui les relie. Rend vrai si `thin` a changé
@@ -158,6 +160,52 @@ function crook({ keep, thin, w, h, I1 }) {
   for (const [p, v] of on) if (v > .25 && !solid[p]) { thin[p] = Math.max(thin[p], v); if (v > .5) keep[p] = 1; }
   // attache entre le bas du fil et le cintre
   let low = null; for (const p of best.open) if (!low || p > low) low = p; for (let q = low + w, k = 0; k < 9 && q < n && !body[q]; k++, q += w) { keep[q] = 1; thin[q] = 1; }
+  return true;
+}
+// Branche : mur resté au-dessus quand elle touche le haut de la photo, encoches du bord, éclats détachés
+function groom({ keep, limb, thin, w, h, I1 }) {
+  const n = w * h, L0 = new Float32Array(n); for (let i = 0; i < n; i++) L0[i] = .3 * I1[0][i] + .59 * I1[1][i] + .11 * I1[2][i]; const L = blur(L0, w, h, 3);
+  let on = 0; for (let x = 0; x < w; x++) if (limb[3 * w + x] > .5) on++;
+  if (on > w * .35) {
+    const med = a => a.sort((p, q) => p - q)[a.length >> 1], top = x => (L[4 * w + x] + L[8 * w + x] + L[12 * w + x]) / 3, mu = new Float32Array(w), dev = []; for (let x = 0; x < w; x++) { const a = []; for (let u = Math.max(0, x - 110); u <= Math.min(w - 1, x + 110); u += 5) a.push(top(u)); mu[x] = med(a); dev.push(Math.abs(top(x) - mu[x])); }
+    const tau = Math.min(20, Math.max(9, med(dev) * 3)), H = Math.min(h - 8, h * .45 | 0), S = new Float32Array(w * H).fill(-1e9), from = new Int16Array(w * H);
+    const gain = x => { const g = new Float32Array(H); let c = 0, seen = 0; for (let y = 0; y < H; y++) { const i = y * w + x, inn = limb[i] > .5, d = inn ? L[i] - mu[x] : 0; if (inn) seen++; const end = !inn && seen > 25 && !keep[i]; g[y] = c + (y > 4 ? Math.min(30, Math.abs(L[i - 4 * w] - L[i + 4 * w])) * 6 : 0); if (end) { for (let k = y + 1; k < H; k++) g[k] = -1e9; break; } c += tau * tau - Math.min(d * d, 9 * tau * tau); } return g; };
+    for (let x = 0; x < w; x++) { const g = gain(x); for (let y = 0; y < H; y++) { let b = 0, f = y; if (x) { b = -1e9; for (let k = Math.max(0, y - 4); k <= Math.min(H - 1, y + 4); k++) { const v = S[(x - 1) * H + k] - Math.abs(k - y) * 30; if (v > b) { b = v; f = k; } } } S[x * H + y] = b + g[y]; from[x * H + y] = f; } }
+    let y = 0; for (let k = 0; k < H; k++) if (S[(w - 1) * H + k] > S[(w - 1) * H + y]) y = k; const cut = new Int16Array(w); for (let x = w - 1; x >= 0; x--) { cut[x] = y; y = from[x * H + y]; }
+    let area = 0, edge = 0, c = 0; const left = []; for (let x = 0; x < w; x++) { if (cut[x] < 6) continue; area += cut[x]; edge += Math.abs(L[(cut[x] - 4) * w + x] - L[(cut[x] + 4) * w + x]); c++; let t = 0; for (let Y = cut[x]; Y < h * .6 && limb[Y * w + x] > .5; Y++) t++; left.push(t); }
+    if (window.__c) console.log('SEEDS contrôle haut', c, (area / (c || 1)).toFixed(0), (edge / (c || 1)).toFixed(1), left.length && med(left));
+    // un mur est bien plus lisse que le bois juste dessous : sinon, c'est la branche elle-même
+    const tex = blur(L0.map((v, i) => Math.abs(v - L[i])), w, h, 2), A = [], B = []; for (let x = 0; x < w; x += 3) if (cut[x] > 8) { for (let Y = 2; Y < cut[x] + 40; Y += 2) { const i = Y * w + x; if (limb[i] > .5 && (Y < cut[x] - 3 || Y > cut[x] + 3)) (Y < cut[x] ? A : B).push(tex[i]); } }
+    if (A.length && B.length && med(A) < med(B) * .5 && c > w * .25 && area / c > 8 && edge / c > 5 && med(left) > 22) for (let x = 0; x < w; x++) for (let Y = 0; Y < cut[x] - (cut[x] > 5 ? 0 : 9); Y++) { const i = Y * w + x; if (limb[i] && !thin[i]) { limb[i] = 0; keep[i] = 0; } }
+  }
+  // éclats de bois restés hors de la branche
+  const rest = regions(Float32Array.from(keep, (v, i) => v && !limb[i] && !thin[i] ? 1 : 0), w, h, true).list.sort((p, q) => q.n - p.n), big = rest[0]; if (!big) return; let head = big.px[0]; for (const p of big.px) if (p < head) head = p; const cx = head % w, hy = head / w | 0;
+  for (const g of rest.slice(1)) if (g.n < 3000 && g.px.every(p => p < (hy + (g.n < 220 ? 40 : 0)) * w && Math.abs(p % w - cx) > 26) && g.px.some(p => limb[p - 1] || limb[p + 1] || limb[p - w] || limb[p + w])) for (const p of g.px) limb[p] = 1;
+  // fentes : un jour de quelques pixels entre deux morceaux de bois, dans la même colonne, est du bois
+  for (let x = 0; x < w; x++) { if (Math.abs(x - cx) < 26) continue; let last = -99; for (let y = 0; y < hy; y++) if (limb[y * w + x] > .5) { if (y - last > 1 && y - last < 15) for (let k = last + 1; k < y; k++) { const i = k * w + x; if (!(thin[i] > .5)) { limb[i] = 1; keep[i] = 1; } } last = y; } }
+  // encoches : le bord d'une branche est continu
+  const main = regions(Float32Array.from(limb, v => v > .5 ? 1 : 0), w, h).list.sort((p, q) => q.n - p.n)[0]; if (!main) return; const T = new Int16Array(w).fill(-1), Q = new Int16Array(w).fill(-1); for (const p of main.px) { const x = p % w, y = p / w | 0; if (T[x] < 0 || y < T[x]) T[x] = y; if (y > Q[x]) Q[x] = y; }
+  const roll = (a, f, R = 18) => a.map((v, x) => { if (v < 0) return v; let m = v; for (let u = Math.max(0, x - R); u <= Math.min(w - 1, x + R); u++) if (a[u] >= 0) m = f(m, a[u]); return m; }), lowE = roll(roll(Q, Math.max), Math.min), topE = roll(roll(T, Math.min), Math.max), slit = roll(roll(T, Math.min, 9), Math.max, 9), slot = roll(roll(Q, Math.max, 9), Math.min, 9);
+  for (let x = 0; x < w; x++) { if (T[x] < 0 || Math.abs(x - cx) < 26) continue; const put = y => { const i = y * w + x; if (!keep[i]) { keep[i] = 1; limb[i] = 1; } }; if (lowE[x] - Q[x] <= 16) for (let y = Q[x] + 1; y <= lowE[x]; y++) put(y); if (T[x] - topE[x] <= 12) for (let y = topE[x]; y < T[x]; y++) put(y); if (T[x] - slit[x] < 60) for (let y = slit[x]; y < T[x]; y++) put(y); if (slot[x] - Q[x] < 60) for (let y = Q[x] + 1; y <= slot[x]; y++) put(y); }
+}
+// Garantie finale : entre le sommet du cintre et la branche, la tige est pleine sur toute sa hauteur
+function bridge({ keep, limb, thin, w, h, I1 }) {
+  const n = w * h, map = f => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = f(i); return o; }, er = blur(map(i => keep[i] && !limb[i] ? 1 : 0), w, h, 4), di = blur(map(i => er[i] > .98 ? 1 : 0), w, h, 5), solid = map(i => keep[i] && !limb[i] && di[i] > .001 ? 1 : 0), big = regions(solid, w, h, true).list.sort((p, q) => q.n - p.n)[0]; if (!big) return false;
+  const rows = new Map(); for (const p of big.px) { const y = p / w | 0, x = p % w, e = rows.get(y); if (!e) rows.set(y, [x, x, 1]); else { e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); e[2]++; } }
+  const y = Math.min(...[...rows].filter(e => e[1][2] > 11).map(e => e[0])); if (!(y > 14 && y < h * .6)) return false; const T = rows.get(Math.min(y + 2, h - 1)) || rows.get(y); if (T[1] - T[0] > w * .34) return false;
+  const cx = (T[0] + T[1]) >> 1, z = Math.min(2.4, Math.max(1, (T[1] - T[0]) / 60)), R = 40 * z | 0, x0 = Math.max(10, cx - R), x1 = Math.min(w - 11, cx + R);
+  let up = -1; for (let Y = y - 1; Y > Math.max(0, y - 120 * z) && up < 0; Y--) for (let x = cx - 3; x <= cx + 3; x++) if (limb[Y * w + x] > .5) up = Y; if (up < 0 || y - up < 5) return false;
+  const L = i => .3 * I1[0][i] + .59 * I1[1][i] + .11 * I1[2][i]; let full = 0; for (let Y = up + 1; Y < y; Y++) for (let x = x0; x <= x1; x++) { const i = Y * w + x; if (thin[i] > .5 && !limb[i]) { full++; break; } }
+  if (full >= y - up - 1) return false;
+  // chemin le plus marqué, clair ou sombre, ligne par ligne
+  const W = x1 - x0 + 1, H = y - up, sc = (Y, x) => { const i = Y * w + x; let b = 0; for (const k of z > 1.4 ? [4, 6, 8] : [3, 4, 5]) { const p = L(i) - L(i - k), q = L(i) - L(i + k); if (p * q > 0) b = Math.max(b, Math.min(Math.abs(p), Math.abs(q))); } return Math.min(b, 40) + (thin[i] > .5 ? 8 : keep[i] && !limb[i] ? 4 : 0); };
+  let prev = new Float64Array(W); const from = []; for (let k = 0; k < W; k++) prev[k] = -Math.abs(k + x0 - cx) * 1.2;
+  for (let j = 1; j <= H; j++) { const Y = y - j, cur = new Float64Array(W).fill(-1e9), f = new Int32Array(W); for (let k = 0; k < W; k++) { for (let q = Math.max(0, k - 2); q <= Math.min(W - 1, k + 2); q++) { const v = prev[q] - Math.abs(q - k) * 1.5; if (v > cur[k]) { cur[k] = v; f[k] = q; } } cur[k] += sc(Y, k + x0); } from.push(f); prev = cur; }
+  let k = 0; for (let q = 0; q < W; q++) if (prev[q] > prev[k]) k = q; if (prev[k] / H < 4) return false; // aucun fil visible sur la photo
+  const path = []; for (let j = H; j >= 1; j--) { path.push([y - j, k + x0]); k = from[j - 1][k]; }
+  const side = z > 1.4 ? 9 : 6, half = z > 1.4 ? 4 : 2;
+  for (const [Y, x] of path) { const i = Y * w + x; let has = false; for (let d = -5; d < 6; d++) if (thin[i + d] > .5 && !limb[i + d]) has = true; if (has) continue; const wl = (L(i - side) + L(i + side)) / 2, top = Math.max(6, Math.abs(L(i) - wl)); for (let d = -half; d <= half; d++) { const p = i + d; if (limb[p] > .5 || solid[p]) continue; const v = d === 0 ? 1 : Math.min(1, Math.abs(L(p) - wl) / top * 1.3); if (v > .3) { thin[p] = Math.max(thin[p], Math.abs(d) < 2 ? Math.max(v, .6) : v); keep[p] = 1; } } }
+  const foot = path[path.length - 1][1]; for (let Y = y - 2; Y < y + 8; Y++) for (let d = -1; d < 2; d++) { const p = Y * w + foot + d; keep[p] = 1; thin[p] = 1; } // le pied entre dans le bois du cintre
   return true;
 }
 // Fil tracé à côté de la vraie tige (elle-même reconnue par morceaux) : le faux disparaît, la vraie est recollée sur toute sa hauteur
@@ -241,6 +289,13 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo }) {
   const even = new Uint8Array(n); if (sm > sc * .6) for (const r of regions(map(i => like[i] && wire[i] < .2 && tx[i] < grain * 3 + .05 ? 1 : 0), w, h).list) if (r.n > 160) for (const p of r.px) even[p] = 1; // grande zone au grain du mur : du mur, même enfermée
   const bright = sm > sc * .6, bar = bright && blur(map(i => L1[i] < 45 ? 1 : 0), w, h, 4), metal = bright ? blur(map(i => bar[i] < .25 && art[i] && !bg[i] && vif(I1, i) < .35 && L1[i] > 75 && !even[i] && (!like[i] || !soft[i] || wire[i] > .2) ? 1 : 0), w, h, 4) : null, spare = i => metal && metal[i] > (even[i] ? .4 : .12);
   const list = regions(like, w, h).list, out = [], rimd = blur(bg, w, h, 12); let inside = 0; const low = (() => { let c = 0, i = 0; while (i < n && c < size * .15) c += art[i++]; return i; })(); // le haut (branche, cintre) ne dit rien du tissu
+  // jour entre une manche et le corps : haut et étroit, sur le côté de l'article, exactement la teinte du mur, tissu très différent autour
+  const gaps = [], bodyTop = low / w | 0, span = new Map(), sideOf = y => { if (!span.has(y)) { let a = -1, b = -1; for (let x = 0; x < w; x++) if (art[y * w + x]) { if (a < 0) a = x; b = x; } span.set(y, [a, b]); } return span.get(y); };
+  const gapLike = r => {
+    let a = w, b = 0, c = h, d = 0, e = 0; for (const p of r.px) { const x = p % w, y = p / w | 0; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } const tall = d - c + 1, thick = r.n / tall; if (tall < 9 || tall < thick * 1.8 || c < bodyTop) return false;
+    const [l0, r0] = sideOf((c + d) >> 1), f = ((a + b) / 2 - l0) / (r0 - l0 + 1); if (f > .36 && f < .64) return false; // au milieu : boutonnière, bande, étiquette
+    const [ch, li] = [median(r.px, i => dist(I1, i, B, i)[0]), median(r.px, i => dist(I1, i, B, i)[1])]; if (ch > .055 || li < -.38 || li > .24) return false;
+    return median(r.px, i => { const [C, D] = dist(I1, i, F, i); return C * 3 + Math.abs(D); }) > .75; };
   for (const r of list) {
     if (r.n < 6) continue; let open = 0, up = [], dn = [], net = 0; const on = new Set(r.px);
     for (const p of r.px) { const x = p % w; if ((x && !keep[p - 1]) || (x < w - 1 && !keep[p + 1]) || (p >= w && !keep[p - w]) || (p + w < n && !keep[p + w])) open++; if (lo[p] < .5) net++; if (!on.has(p - w) && p >= 7 * w) up.push(p - 6 * w); if (!on.has(p + w) && p + 7 * w < n) dn.push(p + 6 * w); }
@@ -249,13 +304,20 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo }) {
     // jour fermé : le dessus et le dessous sont deux objets différents (cintre puis article), et le grain est celui du mur
     const mid = (l, f) => l.map(f).sort((a, b) => a - b)[l.length >> 1], tone = l => [0, 1, 2].map(k => mid(l, p => I1[k][p])), L = c => .3 * c[0] + .59 * c[1] + .11 * c[2];
     let two = false; if (up.length > 5 && dn.length > 5) { const a = tone(up), b = tone(dn), c = tone([...r.px]), d = (p, q) => Math.hypot(...[0, 1, 2].map(k => p[k] / (L(p) + 10) - q[k] / (L(q) + 10))) * 3 + Math.abs(Math.log((L(p) + 10) / (L(q) + 10))); two = d(a, b) > .35 && d(a, c) > .3 && d(b, c) > .3; }
-    const flat = median(r.px, i => tx[i]) < grain * 1.6 + .02; if (r.n > 60 && r.n < n * .03 && flat && (two || net > .6)) { r.hole = true; out.push(r); } else for (const p of r.px) if (p > low) inside++;
+    const flat = median(r.px, i => tx[i]) < grain * 1.6 + .02; if (r.n > 60 && r.n < n * .03 && flat && (two || net > .6)) { r.hole = true; out.push(r); }
+ else for (const p of r.px) if (p > low) inside++;
   }
   // tissu à motifs : ses couleurs varient beaucoup d'un point à l'autre, un motif clair ressemble au mur
   let mot = 0, mc = 0; { const G = fill(I1, core, w, h, [30, 90]); for (let i = low; i < n; i += 5) if (core[i]) { const [c, l] = dist(I1, i, G, i); mot += c * 3 + Math.abs(l); mc++; } mot /= mc || 1; } const print = mot > .62;
   const mimic = print || inside > size * .008; // l'article a lui-même des parties couleur du mur (rayures, motifs) : on n'y touche presque pas
   if (window.__c) console.log('SEEDS contrôle', out.filter(r => r.hole).map(r => r.n + '/' + r.net.toFixed(2)).join(' '), 'motif', mot.toFixed(3), 'dedans', (inside / size).toFixed(4), 'bord', out.filter(r => !r.hole).reduce((t, r) => t + r.n, 0));
   const cut = new Float32Array(n);
+  if (!mimic) { // bords ombrés compris ; plus de cinq bandes claires : des rayures, on n'y touche pas
+    const pale = map(i => { if (!art[i] || i < low) return 0; const [c, l] = dist(I1, i, B, i); if (c > .1 || l < -.55 || l > .3) return 0; const [C, D] = dist(I1, i, F, i); return c * 3 + Math.abs(l) < (C * 3 + Math.abs(D)) * .5 ? 1 : 0; });
+    for (const r of regions(pale, w, h, true).list) if (r.n > 24 && r.n < n * .012 && gapLike(r)) gaps.push(r);
+    if (gaps.length < 6) for (const r of gaps) for (const p of r.px) cut[p] = 1;
+    if (window.__c) console.log('SEEDS contrôle jours', gaps.map(r => r.n).join(' '));
+  }
   for (const r of out) {
     if (r.hole) { // on part du milieu du jour et on s'arrête au premier contour
       if (mimic && !print && r.net < .6) continue; const on = new Uint8Array(n), got = new Uint8Array(n), st = []; for (const p of r.px) on[p] = 1;

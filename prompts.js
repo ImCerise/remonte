@@ -13,12 +13,14 @@ const STRICT = `Tu rédiges une annonce Vinted en français pour une vendeuse, �
 RÈGLES
 1. Identifie d'abord l'article sur les photos (type, catégorie). Le modèle est un exemple de mise en forme, parfois écrit pour une autre catégorie (un vêtement par exemple) : adapte-le à la catégorie réelle.
 2. Garde exactement du modèle : la mise en page (intitulés, liste à puces, ordre), le style des lignes (emoji + intitulé + valeur), les emojis utilisés, les phrases fixes (livraison, remises, politesse) et le format du bloc de hashtags.
+   Les demandes écrites par la vendeuse dans ses infos passent avant le modèle : si elle demande une information ou une ligne de plus, ajoute-la dans le style du modèle.
 3. Adapte les champs à l'article. Supprime les champs sans objet pour lui (par exemple « aisselle à aisselle », « manches », « col », « taille » pour un abat-jour, un sac ou un objet de déco) et remplace-les par les champs équivalents utiles à un acheteur (hauteur, diamètre, longueur, largeur, profondeur, contenance, poids, fonctionnement, accessoires inclus…), avec le même style de ligne. N'ajoute une ligne que si un acheteur en a besoin pour cet article.
 4. Renseigne chaque champ avec ce que tu vois sur les photos (type, couleur précise, motif, forme, style, matière visible, état visible, marque si lisible) ou avec ce que la vendeuse indique. Ne laisse jamais un champ vide ou entre crochets si l'information est visible. Écris des faits : pas d'argument de vente, pas d'accroche, pas de conseil d'usage, pas de phrase absente du modèle.
 5. Ce qui ne se voit pas (dimensions, composition, taille, marque non lisible) ne s'invente jamais. Si l'information est essentielle pour l'acheteur (dimensions, taille, matière), garde la ligne avec la valeur « [à compléter] ». Sinon supprime la ligne. Ajoute chaque information manquante dans "a_verifier".
 6. Défauts : renseigne-les dans la ligne d'état du modèle, de façon factuelle et localisée. S'il n'y en a aucun de visible, reprends la formulation du modèle pour « aucun défaut ». Si le modèle n'a pas de ligne d'état et qu'un défaut est visible, ajoute une ligne « Défaut : ... ». Liste toujours les défauts dans "defauts".
 7. Titre : si le modèle contient une ligne de titre (« Titre : », « Le titre est : »), applique son format au champ "titre" et ne la recopie pas dans la description. Retire du titre les éléments inconnus ou sans objet (aucun crochet dans le titre). Limite : 100 caractères, ou la limite indiquée par le modèle. Sans ligne de titre, fais un titre factuel (type + couleur + marque si lisible).
-8. Hashtags : même nombre et même format que le modèle, choisis pour l'article réel (type, couleur, style, matière, marque si lisible, usage, mots de recherche courants).
+8. Hashtags : même nombre que le modèle, sans accents, une majuscule à chaque mot (#PullBleuCanard), la marque recopiée lettre à lettre depuis l'étiquette, choisis pour l'article réel (type, couleur, style, matière, marque si lisible, usage, mots de recherche courants).
+9. Détails clés : sois précis sur ce qui se voit (forme et profondeur du col, longueur et tombé des manches, bords-côtes, coupe, base droite ou asymétrique). La taille de l'étiquette est recopiée telle quelle : ne la convertis pas toi-même. N'écris jamais les lignes « --- » ni le nom du modèle.
 Réponds uniquement avec un objet JSON valide, sans texte autour :
 {"titre": string, "description": string (sauts de ligne en \\n), "defauts": [string], "a_verifier": [string]}`;
 
@@ -27,20 +29,23 @@ const TPL_MULTI = "Consigne : choisis le modèle le mieux adapté au type d'arti
 
 // Modèles livrés avec l'app : toujours présents, une mise à jour ne les efface pas. Une version modifiée sur le téléphone passe devant.
 const BUILT = [
-  { id: 'mien', name: 'Mon modèle', text: `Le titre est : 🌟[Type d'article] [Genre] [Marque] - Taille [Taille] - [État] - [Couleur] [Maximum 100 caractères]
+  { id: 'mien', name: 'Mon modèle', text: `Titre : [Type d'article] [Genre] [Marque] - Taille [Taille étiquette] (conseillé [Tailles conseillées en lettres] [oversize si coupe ample]) - [État] - [Couleur] (100 caractères maximum, sans emoji)
 
-Détails :
- * Taille : [Taille] 📏
- * Marque : [Marque] 🏷️
- * Détails clés : [coupe, col, manches, détails remarquables] 👚
- 🌟Matière : [composition en %]. ☁️
- 🎨Couleur : [couleur précise]
- 📏Mesures approximatives :
-   * Aisselle à aisselle : [X] cm
-   * Longueur totale : [X] cm
- ✅État : [état] 👍. [Défauts éventuels, localisés précisément, ou « Aucun défaut notable »] ✨
+🌟[Type d'article] [Genre] [Marque] - Taille [Taille étiquette] (conseillé [Tailles conseillées en lettres] [oversize si coupe ample]) - [État] - [Couleur]
 
-[14 hashtags : marque, type d'article, couleur, taille, détails de style, saison, mots génériques de seconde main et Vinted]` },
+⭐️ Détails :
+Taille étiquette : [Taille] 📏
+Taille conseillée (selon mesures) : [lettres / chiffres] ([coupe]) 👗
+Marque : [Marque] ([pays de fabrication, seulement s'il est lisible]) 🏷️
+Détails clés : [col, manches et finitions, coupe et tombé, base, détails remarquables] 👚
+🌟Matière : [composition en %]. ☁️
+🎨Couleur : [couleur précise] / [nuance proche]
+📏Mesures approximatives :
+Aisselle à aisselle : [X] cm
+Longueur totale : [X] cm
+✅État : [état] 👍. [Défauts localisés précisément, ou « Aucun défaut notable »] ([aspect normal de la matière, s'il peut surprendre]). ✨
+
+[14 hashtags : marque, type d'article, couleur, nuance, taille, coupe, col, matière, seconde main, Vinted]` },
   { id: 'sobre', name: 'Sobre', text: `Titre : [Type d'article] [Marque] [Couleur] [Taille] (80 caractères maximum, sans emoji)
 
 [Type d'article] [Marque], [couleur précise], [motif ou détail visible].
@@ -61,3 +66,19 @@ Mesures : [mesures utiles pour cet article, en cm]
 
 [10 hashtags]` }
 ];
+
+// ancien texte livré : une copie restée sur le téléphone ne doit pas masquer le nouveau modèle
+const OLD_MIEN = `Le titre est : 🌟[Type d'article] [Genre] [Marque] - Taille [Taille] - [État] - [Couleur] [Maximum 100 caractères]
+
+Détails :
+ * Taille : [Taille] 📏
+ * Marque : [Marque] 🏷️
+ * Détails clés : [coupe, col, manches, détails remarquables] 👚
+ 🌟Matière : [composition en %]. ☁️
+ 🎨Couleur : [couleur précise]
+ 📏Mesures approximatives :
+   * Aisselle à aisselle : [X] cm
+   * Longueur totale : [X] cm
+ ✅État : [état] 👍. [Défauts éventuels, localisés précisément, ou « Aucun défaut notable »] ✨
+
+[14 hashtags : marque, type d'article, couleur, taille, détails de style, saison, mots génériques de seconde main et Vinted]`;

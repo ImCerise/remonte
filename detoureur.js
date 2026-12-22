@@ -1,20 +1,18 @@
 // Détourage dans un fil séparé : l'écran reste fluide et la mémoire est rendue à la fin
 const ORT = ['https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/', 'https://unpkg.com/onnxruntime-web@1.31.1/dist/'];
-const DATA = ['https://unpkg.com/@imgly/background-removal-data@1.4.5/dist/']; // jsDelivr refuse ce paquet (trop gros)
+const MODEL = new URL('isnet.onnx', location.href).href; // ISNet (licence Apache 2.0), voir LICENCES.md
 let ready;
 async function first(list, fn) { let err; for (const b of list) { try { return await fn(b); } catch (e) { err = e; } } throw err; }
 async function get(url) { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
 async function model() {
   let store = null; try { store = await caches.open('remonte-modele'); } catch {}
-  const KEY = new URL('modele-detourage-v1', location.href).href;
+  const KEY = new URL('modele-detourage-v2', location.href).href;
   const hit = store && await store.match(KEY); if (hit) return hit.arrayBuffer();
-  const buf = await first(DATA, async base => {
-    const e = (await (await get(base + 'resources.json')).json())['/models/small'];
-    const out = new Uint8Array(e.size); let pos = 0;
-    for (const c of e.chunks) { const b = new Uint8Array(await (await get(base + c.hash)).arrayBuffer()); out.set(b, pos); pos += b.length; postMessage({ progress: pos / e.size }); }
-    if (pos !== e.size) throw new Error('Téléchargement incomplet');
-    return out.buffer;
-  });
+  const r = await get(MODEL), size = +r.headers.get('content-length') || 45257983, parts = []; let pos = 0;
+  for (const rd = r.body.getReader(); ;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); pos += value.length; postMessage({ progress: Math.min(1, pos / size) }); }
+  if (pos !== 45257983) throw new Error('Téléchargement incomplet');
+  const all = new Uint8Array(pos); pos = 0; for (const p of parts) { all.set(p, pos); pos += p.length; } const buf = all.buffer;
+  try { store && await store.delete(KEY.replace('-v2', '-v1')); } catch {}
   try { store && await store.put(KEY, new Response(buf)); } catch {}
   return buf;
 }
