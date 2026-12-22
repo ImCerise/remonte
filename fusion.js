@@ -45,6 +45,8 @@ export function fuse(src, mask, sure, thin) {
   // bretelle, lien, barre de cintre : trop minces pour avoir un cœur, ils fournissent eux-mêmes leur couleur
   const slim = blur(m, w, h, 1), by = blur(core, w, h, R(6)); core = map(i => core[i] || (by[i] < .002 && slim[i] > .93) ? 1 : 0);
   F = fill(I, core, w, h, [R(3), R(8), R(30), R(200)]); B = fill(I, bg, w, h, [R(3), R(8), R(40), R(200)]); const soft = blur(m, w, h, R(1.6));
+  // tissu chiné : ses fils sombres ou clairs ressemblent au fond, le contour de la découpe est alors plus fiable que la couleur d'un pixel
+  const rough = fill([map(i => Math.sqrt(Math.max(0, L2[i] - L1[i] * L1[i])))], blur(core, w, h, R(5)).map((v, i) => core[i] && v > .97 ? 1 : 0), w, h, [R(8), R(30), R(200)])[0];
   // 3. vraie ombre : clarté du mur près de l'article comparée au mur alentour
   const open = map(i => (1 - soft[i]) ** 2 + 1e-4), near = fill([L], open, w, h, [R(2), R(6), R(24), R(80)])[0], bright = map(i => bg[i] * L[i] * L[i] / 65025 + 1e-6), far = fill([L], bright, w, h, [R(90), R(240)])[0];
   let dev = 0, dn = 0; for (let i = 0; i < n; i += 7) if (bg[i] && wide[i] < .001) { const d = Math.log((near[i] + 8) / (far[i] + 8)); dev += Math.max(d, -d * .5) ** 2; dn++; }
@@ -61,7 +63,7 @@ export function fuse(src, mask, sure, thin) {
       const cr = g(core); if (cr > .999) { al.data[i + 3] = 255; if (!(x & 7 | y & 7)) { lab[0] += p[i]; lab[1] += p[i + 1]; lab[2] += p[i + 2]; lab[3]++; } continue; }
       const wi = wire ? wire[i + 3] / 255 : 0, sf = g(soft); if (wi > .5) { al.data[i + 3] = 255; continue; } if (sf < .004) { al.data[i + 3] = 255 * wi; continue; }
       let dd = 0, num = 0; const Bv = [0, 0, 0], Fv = [0, 0, 0]; for (let k = 0; k < 3; k++) { Bv[k] = g(B[k]); Fv[k] = g(F[k]); const D = Fv[k] - Bv[k]; dd += D * D; num += (p[i + k] - Bv[k]) * D; }
-      const conf = Math.min(1, Math.max(0, (Math.sqrt(dd) - 25) / 40)), A = Math.max(cr, sf * (1 - conf) + conf * Math.min(ss(.06, .8, num / (dd + 60)), sf * 2.2, 1));
+      const conf = Math.min(1, Math.max(0, (Math.sqrt(dd) - 25) / 40)) * Math.min(1, Math.max(0, (Math.sqrt(dd) / (g(rough) * 1.7 + 4) - 2) / 2.5)), A = Math.max(cr, sf * (1 - conf) + conf * Math.min(ss(.06, .8, num / (dd + 60)), sf * 2.2, 1));
       al.data[i + 3] = 255 * Math.max(A, wi); if (A < .02) continue;
       const t = Math.min(1, A * 1.4), Q = Math.max(A, .25); for (let k = 0; k < 3; k++) p[i + k] = Math.min(255, Math.max(0, (p[i + k] - (1 - A) * Bv[k]) / Q)) * t + Fv[k] * (1 - t);
     }

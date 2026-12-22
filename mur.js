@@ -109,7 +109,7 @@ function find(src, a, b, tint, deep, given) { // given : mur déjà trouvé par 
     if (b < a * .6) { keep.set(first.keep); limb.set(first.limb); thin.set(first.thin); best = first.best; }
   }
   if (limb && !done) bark({ keep, limb, thin, w, h, I, I1, tx, grain });
-  if (!done) tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo });
+  if (!done) tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi });
   if (!limb && crook({ keep, thin, w, h, I1 })) best = best || true;
   if (limb && hook({ keep, limb, thin, was: first.keep, w, h, side })) best = best || true;
   if (limb && !done && stem({ keep, limb, thin, w, h })) best = best || true;
@@ -267,7 +267,7 @@ function bark({ keep, limb, thin, w, h, I, I1, tx, grain }) {
   const s = blur(keep, w, h, 2); for (let i = 0; i < n; i++) if (was[i] && limb[i] && s[i] < .3) { keep[i] = 0; limb[i] = 0; }
 }
 // Dernier contrôle, sans se fier à l'analyse : ce qui a la couleur du mur au bord de l'article (liseré) ou dans un jour fermé (sous le cintre, entre manche et corps) redevient du mur
-function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo }) {
+function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
   const n = w * h, map = f => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = f(i); return o; }, lum = (c, i) => .3 * c[0][i] + .59 * c[1][i] + .11 * c[2][i];
   const art = map(i => keep[i] && !(limb && limb[i]) && !thin[i] ? 1 : 0), far = blur(keep, w, h, 3), bg = map(i => !keep[i] && far[i] < .02 ? 1 : 0); let size = 0, back = 0; for (let i = 0; i < n; i++) { size += art[i]; back += bg[i]; } if (back < n * .004 || !size) return;
   const B = fill(I, bg, w, h, [5, 14, 40, 120, 400]), dist = (p, i, q, j) => { const a = lum(p, i) + 10, b = lum(q, j) + 10; let c = 0; for (let k = 0; k < 3; k++) c += (p[k][i] / a - q[k][j] / b) ** 2; return [Math.sqrt(c), Math.log(a / b)]; };
@@ -312,6 +312,20 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo }) {
   const mimic = print || inside > size * .008; // l'article a lui-même des parties couleur du mur (rayures, motifs) : on n'y touche presque pas
   if (window.__c) console.log('SEEDS contrôle', out.filter(r => r.hole).map(r => r.n + '/' + r.net.toFixed(2)).join(' '), 'motif', mot.toFixed(3), 'dedans', (inside / size).toFixed(4), 'bord', out.filter(r => !r.hole).reduce((t, r) => t + r.n, 0));
   const cut = new Float32Array(n);
+  // ombre portée de l'article sur le mur : la teinte du mur, en plus sombre, au contact du mur, là où l'analyse ne voit pas de tissu
+  const shade = () => {
+    const sure = blur(map(i => art[i] && keep[i] && lo[i] > .97 ? 1 : 0), w, h, 3), good = map(i => sure[i] > .97 ? 1 : 0); let sum = 0; for (let i = 0; i < n; i++) sum += good[i]; if (sum < size * .3) return; // analyse trop hésitante
+    const G = fill(I, good, w, h, [6, 16, 50, 200]), q = map(i => {
+      if (!art[i] || !keep[i] || i < low || lo[i] > .985 || wire[i] > .2 || spare(i)) return 0; const [c, l] = dist(I1, i, B, i); if (c > .13 || l < -1.7 || l > .3) return 0; if (l > -.25 && lo[i] > .2) return 0; /* aussi clair que le mur : une ombre ne l'est jamais */ const [C] = dist(I1, i, G, i);
+      return C > .05 && c < C * (lo[i] < .5 ? .95 : .75) && lo[i] < (mimic ? .5 : .94) || !mimic && C > .09 && c < C * .62 && l < -.3 || lo[i] < .1 && hi[i] < .3 && c < .06 ? 1 : 0; });
+    const st = [], got = new Uint8Array(n); for (let i = 0; i < n; i++) if (!keep[i]) { got[i] = 1; st.push(i); }
+    let c = 0; while (st.length) { const p = st.pop(), x = p % w; for (const v of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (v >= 0 && v < n && !got[v] && q[v] && !(lo[v] > .3 && L1[v] - L1[p] > 5)) { /* de l'ombre vers plus clair : on entre dans le tissu */ got[v] = 1; st.push(v); cut[v] = 1; keep[v] = 0; c++; } }
+    // bord franc : les encoches de deux ou trois pixels sont rendues au tissu
+    for (let t = 0; t < 2; t++) { const m = blur(keep, w, h, 2), add = []; for (let i = low; i < n; i++) if (cut[i] && !keep[i] && art[i] && got[i] && m[i] > .6 && lo[i] > .5) add.push(i); for (const i of add) { keep[i] = 1; cut[i] = 0; } }
+    // objet du décor d'origine, séparé de l'article et que l'analyse ne reconnaît pas
+    let away = 0; regions(map(i => keep[i] && !(limb && limb[i]) && !thin[i] ? 1 : 0), w, h, true).list.sort((p, q) => q.n - p.n).forEach((r, k) => { if (!k || r.n > size * .06 || r.px.some(p => p < low) || median(r.px, i => lo[i]) > .6) return; away += r.n; for (const p of r.px) { cut[p] = 1; keep[p] = 0; } });
+    if (window.__c) console.log('SEEDS contrôle ombre', c, 'objets', away);
+  };
   if (!mimic) { // bords ombrés compris ; plus de cinq bandes claires : des rayures, on n'y touche pas
     const pale = map(i => { if (!art[i] || i < low) return 0; const [c, l] = dist(I1, i, B, i); if (c > .1 || l < -.55 || l > .3) return 0; const [C, D] = dist(I1, i, F, i); return c * 3 + Math.abs(l) < (C * 3 + Math.abs(D)) * .5 ? 1 : 0; });
     for (const r of regions(pale, w, h, true).list) if (r.n > 24 && r.n < n * .012 && gapLike(r)) gaps.push(r);
@@ -338,6 +352,7 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo }) {
   // coins et pointes : au contact d'une zone retirée, ce qui est nettement plus proche du mur que du tissu
   if (!mimic) for (let t = 0; t < 7; t++) { const add = []; for (let i = w; i < n - w; i++) { if (!art[i] || cut[i] || spare(i) || wire[i] > .2 || apart(i) < .5 || !(cut[i - 1] || cut[i + 1] || cut[i - w] || cut[i + w]) || by[i] < .004) continue; const q = [i - 1, i + 1, i - w, i + w].find(v => cut[v]); if (Math.abs(L1[i] - L1[q]) > 22) continue; const [c, l] = dist(I1, i, B, i), [C, D] = dist(I1, i, F, i); if (c < .11 && Math.abs(l) < .6 && c * 3 + Math.abs(l) < (C * 3 + Math.abs(D)) * .55) add.push(i); } if (!add.length) break; for (const i of add) cut[i] = 1; }
   for (let i = 0; i < n; i++) if (cut[i]) keep[i] = 0;
+  shade();
   // pointes et miettes laissées par la coupe
   const s = blur(keep, w, h, 1), c = blur(cut, w, h, 1); for (let i = 0; i < n; i++) if (c[i] > .05 && art[i] && s[i] < .4) keep[i] = 0;
 }

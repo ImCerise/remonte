@@ -115,8 +115,10 @@ export const seriesOf = from => 'serie' + localStorage.getItem('remonte_serie_' 
 export const newSeries = from => localStorage.removeItem('remonte_serie_' + from);
 // Travail en cours, gardé sur le téléphone jusqu'à ce qu'on le retire
 const desk = store('remonte_travail', 't'); let full = false;
-export const keep = async rec => { try { await desk.put(rec); } catch { if (!full) { full = true; toast('Plus de place : ce travail ne sera pas gardé à la fermeture', 5000); } } };
-export const drop = id => desk.del(id).catch(() => {});
+// une écriture et un retrait de la même photo se font dans l'ordre demandé : sans cela, une photo retirée pendant son enregistrement reviendrait à la réouverture
+const line = {}, after = (id, f) => { const p = (line[id] || Promise.resolve()).then(f), end = () => { if (line[id] === q) delete line[id]; }, q = p.then(end, end); line[id] = q; return p; };
+export const keep = async rec => { try { await after(rec.id, () => desk.put(rec)); } catch { if (!full) { full = true; toast('Plus de place : ce travail ne sera pas gardé à la fermeture', 5000); } } };
+export const drop = id => after(id, () => desk.del(id)).catch(() => {});
 export const kept = async kind => (await desk.all().catch(() => [])).filter(r => r.kind === kind).sort((a, b) => a.ord - b.ord);
 export const copyOf = async f => new Blob([await f.arrayBuffer()], { type: f.type || 'image/jpeg' });
 // Ouvre le choix de photos
