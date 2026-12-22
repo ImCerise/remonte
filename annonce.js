@@ -107,6 +107,22 @@ export function init() {
   $('#tplDel').onclick = () => { if (!confirm('Supprimer ce modèle ?')) return; saveTpls(tpls().filter(t => t.id !== editing)); LS.setItem('remonte_tpl_sel', 'none'); sheet('#tplSheet', false); drawTpl(); toast('Modèle supprimé'); };
   $('#key').value = apiKey(); $('#model').value = model();
   $('#setSave').onclick = () => { LS.setItem('remonte_key', $('#key').value.trim()); LS.setItem('remonte_model', $('#model').value.trim() || DEFAULT); sheet('#settings', false); toast('Réglages enregistrés'); };
+  $('#setCopy').onclick = async () => {
+    const txt = TAG + JSON.stringify({ key: apiKey(), model: model(), sel: picked(), tpls: tpls() });
+    try { await navigator.clipboard.writeText(txt); toast('Clé et modèles copiés'); } catch { prompt('Copie tout ce texte', txt); }
+  };
+  $('#setPaste').onclick = async () => {
+    let txt; try { txt = await navigator.clipboard.readText(); } catch { txt = prompt('Colle ici les réglages copiés'); }
+    if (txt == null) return;
+    let o; try { if (!txt.trim().startsWith(TAG)) throw 0; o = JSON.parse(txt.trim().slice(TAG.length)); } catch { toast('Touche d\'abord Copier dans l\'autre app'); return; }
+    const mine = tpls(), got = (Array.isArray(o.tpls) ? o.tpls : []).filter(t => t && typeof t.id === 'string' && typeof t.name === 'string' && typeof t.text === 'string');
+    saveTpls([...mine.filter(t => !got.some(g => g.id === t.id)), ...got.map(({ id, name, text }) => ({ id, name, text }))]);
+    if (typeof o.key === 'string' && o.key) LS.setItem('remonte_key', o.key);
+    if (typeof o.model === 'string' && o.model) LS.setItem('remonte_model', o.model);
+    if (typeof o.sel === 'string') LS.setItem('remonte_tpl_sel', o.sel);
+    $('#key').value = apiKey(); $('#model').value = model(); drawTpl(); toast(got.length > 1 ? got.length + ' modèles et ta clé récupérés' : 'Réglages récupérés');
+  };
   drawTpl();
 }
+const TAG = 'REMONTE1:';
 export const openSettings = () => { $('#key').value = apiKey(); $('#model').value = model(); sheet('#settings', true); };

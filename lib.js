@@ -19,7 +19,8 @@ export const icon = id => {
 };
 let tt;
 export function toast(m, ms = 2800) {
-  const t = $('#toast'); t.textContent = m; t.classList.add('show');
+  const t = $('#toast'), top = $('dialog[open]') || document.body; if (t.parentNode !== top) { top.append(t); t.offsetWidth; } // visible au-dessus d'un panneau ouvert
+  t.textContent = m; t.classList.add('show');
   clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), ms);
 }
 export function store(dbName, table) {

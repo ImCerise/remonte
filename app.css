@@ -96,3 +96,4 @@ dialog{border:0;color:inherit;width:100%;max-width:560px;margin:auto auto 0;padd
 .ebar .pill{padding:0 16px}.ebar .pill.sq{width:46px;padding:0;display:grid;place-items:center}.ebar{align-items:center}#edLeft{white-space:nowrap;font-weight:700;font-size:14px;margin:0 auto}
 .paper .ph label{margin:0;font-size:19px}.paper #info{background:#eef6f1;border-radius:18px;padding:13px 16px;margin-top:4px}.pair .second{background:#fff}
 #adFull .paper{padding:8px 20px 16px}#tpls{flex-wrap:nowrap;overflow-x:auto;margin:0 -20px;padding:2px 20px;scrollbar-width:none}#tpls::-webkit-scrollbar{display:none}#tpls .chip{flex:none}.paper #info{margin-top:0}
+.move{margin-top:22px}.move h3{margin:0}.move .pair{margin-top:10px}.move .second{flex:1;background:var(--l)}
