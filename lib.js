@@ -23,24 +23,33 @@ export function toast(m, ms = 2800) {
   t.textContent = m; t.classList.add('show');
   clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), ms);
 }
+// Safari perd l'accès aux fichiers relus depuis sa base dès que la fiche est réécrite : on range les octets, et on refait un fichier en mémoire à la lecture.
+async function inside(v, f) {
+  if (v instanceof Blob || (v && v.octets)) return f(v); if (Array.isArray(v)) return Promise.all(v.map(x => inside(x, f)));
+  if (v && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; for (const k in v) o[k] = await inside(v[k], f); return o; } return v;
+}
+const down = v => inside(v, async b => b instanceof Blob ? { octets: await b.arrayBuffer(), type: b.type } : b);
+const back = v => inside(v, async b => { try { return new Blob([b instanceof Blob ? await b.arrayBuffer() : b.octets], { type: b.type || 'image/jpeg' }); } catch { return null; } });
 export function store(dbName, table) {
   const open = () => new Promise((ok, ko) => {
     const q = indexedDB.open(dbName, 1);
     q.onupgradeneeded = () => q.result.createObjectStore(table, { keyPath: 'id' });
     q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error);
   });
-  const run = async (mode, fn) => {
+  const run = async (mode, fn, after = v => v) => {
     const db = await open();
     try {
-      return await new Promise((ok, ko) => {
+      return await after(await new Promise((ok, ko) => {
         const t = db.transaction(table, mode), r = fn(t.objectStore(table));
         t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => ko(t.error);
-      });
+      }));
     } finally { db.close(); }
   };
   return {
-    all: () => run('readonly', s => s.getAll()),
-    put: v => run('readwrite', s => s.put(v)),
+    all: () => run('readonly', s => s.getAll(), back),
+    get: id => run('readonly', s => s.get(id), back),
+    keys: () => run('readonly', s => s.getAllKeys()),
+    put: async v => { const d = await down(v); return run('readwrite', s => s.put(d)); },
     del: id => run('readwrite', s => s.delete(id))
   };
 }
@@ -67,12 +76,24 @@ export async function share(blobs, name) {
 }
 export const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
 export const series = store('remonte', 'series');
+const index = store('remonte_index', 'i'); // fiche légère de chaque série (nom, date, 3 vignettes) : les photos ne sont lues qu'au besoin
+async function card(rec, name) {
+  const mini = []; for (const b of rec.blobs.filter(Boolean).slice(0, 3)) try { mini.push(await toBlob(await toCanvas(b, 420), .85)); } catch {}
+  const c = { id: rec.id, date: rec.date, name: name === undefined ? rec.name : name, n: rec.blobs.filter(Boolean).length, mini }; await index.put(c); return c;
+}
+export async function listSeries() {
+  const have = await index.all(), out = [];
+  for (const id of await series.keys()) { const c = have.find(c => c.id === id); if (c) { out.push(c); continue; } try { const rec = await series.get(id); await series.put(rec); out.push(await card(rec)); } catch {} } // anciennes séries converties une fois
+  return out.sort((a, b) => b.date - a.date);
+}
+export const openSeries = async id => { const r = await series.get(id); return { blobs: r.blobs.filter(Boolean), srcs: r.srcs && r.srcs.every(Boolean) ? r.srcs : null }; };
+export const nameSeries = (c, name) => index.put({ ...c, name });
+export const dropSeries = async id => { await series.del(id); await index.del(id); };
 // Même travail enregistré deux fois : la série est mise à jour au lieu d'être doublée. `srcs` : photos avant décor.
 export async function saveSeries(blobs, from, srcs) {
-  const K = 'remonte_serie_' + from, id = +localStorage.getItem(K) || Date.now();
+  const K = 'remonte_serie_' + from, id = +localStorage.getItem(K) || Date.now(); localStorage.setItem(K, id); // réservé tout de suite : deux appuis rapprochés ne font qu'une série
   try {
-    const old = (await series.all()).find(s => s.id === id); await series.put({ id, date: old ? old.date : Date.now(), name: old && old.name, blobs, srcs });
-    localStorage.setItem(K, id); return true;
+    const old = (await index.all()).find(s => s.id === id), rec = { id, date: old ? old.date : Date.now(), blobs, srcs }; await series.put(rec); await card(rec, old && old.name); return true;
   } catch { toast('Plus de place sur le téléphone : supprime une série', 5000); return false; }
 }
 export const newSeries = from => localStorage.removeItem('remonte_serie_' + from);

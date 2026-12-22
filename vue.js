@@ -16,7 +16,7 @@ async function show(i, dir = 0) {
 export const step = d => { if (V && V.at + d >= 0 && V.at + d < V.count()) show(V.at + d, d); else paint(0, true); };
 export const opened = () => !!V;
 // get(i) : image à montrer ; onAt(i) : photo affichée ; tool : { on(), down(p), move(p), up(), cancel() } ; edit : affiche le volet Retoucher
-export function view(o) { V = o; $('#viewer').hidden = false; $('#vEdit').hidden = $('#vOrig').hidden = !o.edit; $('#vTray').hidden = true; document.documentElement.classList.add('lock'); return show(o.at || 0); }
+export function view(o) { V = o; $('#viewer').hidden = false; $('#vEdit').hidden = $('#vOrig').hidden = $('#vAgain').hidden = !o.edit; $('#vTray').hidden = true; document.documentElement.classList.add('lock'); return show(o.at || 0); }
 export function close() { const o = V; V = null; seq++; pts.clear(); g = null; $('#viewer').hidden = true; document.documentElement.classList.remove('lock'); o && o.onClose && o.onClose(); }
 const spot = e => { const r = cv().getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
 export function init() {

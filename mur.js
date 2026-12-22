@@ -17,14 +17,20 @@ function regions(on, w, h, diag) {
 }
 const median = (px, f) => { const t = []; for (let i = 0, s = Math.max(1, px.length >> 9); i < px.length; i += s) t.push(f(px[i])); return t.sort((a, b) => a - b)[t.length >> 1]; };
 // a, b : les deux analyses de l'article (0 à 255, 1024 × 1024). Rend null si la photo n'a pas de mur uni.
-export function wall(src, a, b) {
+// how : 1 couleur d'abord ; sinon analyse puis couleur
+export const wall = (src, a, b, how = 0) => how === 1 ? find(src, a, b, true) || find(src, a, b) : find(src, a, b) || find(src, a, b, true);
+function find(src, a, b, tint) {
   const w = 640, h = Math.round(src.height * 640 / src.width), n = w * h, d = pixels(src, w, h).data, map = f => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = f(i); return o; };
   const I = [0, 1, 2].map(k => map(i => d[i * 4 + k])), lum = c => map(i => .3 * c[0][i] + .59 * c[1][i] + .11 * c[2][i]), L = lum(I), l = map(i => Math.log(L[i] + 12));
-  const near = v => map(i => v[Math.min(N - 1, ((i / w | 0) + .5) * N / h | 0) * N + Math.min(N - 1, (i % w + .5) * N / w | 0)] / 255), A = near(a), C = near(b), lo = map(i => Math.min(A[i], C[i])), hi = map(i => Math.max(A[i], C[i]));
+  const near = v => map(i => v[Math.min(N - 1, ((i / w | 0) + .5) * N / h | 0) * N + Math.min(N - 1, (i % w + .5) * N / w | 0)] / 255), A = near(a), C = near(b);
+  if (tint) { // article très coloré devant un mur gris : la couleur les sépare sans l'analyse
+    let t = 0; for (let i = 0; i < n; i++) { const x = Math.max(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]), s = (x - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) / (x + 20); A[i] = C[i] = s > .42 ? 1 : .25; t += s > .42; } if (t < n * .3 || t > n * .93) return null;
+  }
+  const lo = map(i => Math.min(A[i], C[i])), hi = map(i => Math.max(A[i], C[i]));
   const l3 = blur(l, w, h, 3), ll = blur(map(i => l[i] * l[i]), w, h, 3), tx = map(i => Math.sqrt(Math.max(0, ll[i] - l3[i] * l3[i]))), l2 = blur(l, w, h, 2), l6 = blur(l, w, h, 6), mid = blur(map(i => (l2[i] - l6[i]) ** 2), w, h, 6); // grain fin et relief moyen
   const Is = I.map(c => blur(c, w, h, 2)), Ls = lum(Is), sat = i => { const x = Math.max(Is[0][i], Is[1][i], Is[2][i]); return (x - Math.min(Is[0][i], Is[1][i], Is[2][i])) / (x + 20); };
-  const st = blur(map(i => mid[i] < .00024 && tx[i] < .085 && lo[i] < .6 && L[i] > 30 && sat(i) < .26 ? 1 : 0), w, h, 2), seeds = regions(st.map(v => v > .75 ? 1 : 0), w, h).list.filter(r => r.n > 60).sort((p, q) => q.n - p.n);
-  if (!seeds.length) return null;
+  const st = blur(map(i => mid[i] < (tint ? .0009 : .00024) && tx[i] < .085 && lo[i] < .6 && L[i] > 30 && sat(i) < .26 ? 1 : 0), w, h, 2), seeds = regions(st.map(v => v > .75 ? 1 : 0), w, h).list.filter(r => r.n > 60).sort((p, q) => (tint ? q.edge - p.edge : 0) || q.n - p.n);
+  if (!seeds.length || (tint && !seeds[0].edge)) return null;
   const roof = p => { for (let k = 3, v = p - 3 * w; k < 70 && v >= 0; k++, v -= w) if (!W[v]) return true; return false; }; // quelque chose de gardé juste au-dessus
   const W = new Float32Array(n), paint = (px, v) => { for (const p of px) W[p] = v; }; paint(seeds[0].px, 1);
   // écart de teinte et de clarté avec le mur connu le plus proche
@@ -35,7 +41,7 @@ export function wall(src, a, b) {
     for (const r of todo) { const m = median(r.px, g.dl); if (median(r.px, g.dc) < .1 && m > -.6 && m < .45 && median(r.px, i => hi[i]) < .75) paint(r.px, 1); else rest.push(r); }
     if (rest.length === todo.length) break; todo = rest;
   }
-  let cover = 0; for (let i = 0; i < n; i++) cover += W[i]; cover /= n; if (cover < .06) return null;
+  let cover = 0; for (let i = 0; i < n; i++) cover += W[i]; cover /= n; if (cover < (tint ? .015 : .06)) return null;
   // on avance jusqu'au bord des objets : d'abord là où le grain est celui du mur, puis sur les derniers pixels
   const I1 = I.map(c => blur(c, w, h, 1)), L1 = lum(I1), grain = median(seeds[0].px, i => tx[i]) * 1.7 + .012;
   for (let t = 0; t < 4; t++) {
@@ -79,20 +85,39 @@ export function wall(src, a, b) {
 function branch(keep, w, h, L, sat, mid, warm) {
   const n = w * h, bare = keep.map((v, i) => v && sat(i) < .43 && L[i] > 38 && warm(i) > -20 ? 1 : 0); let cy = 0, all = 0; // cintre coloré, barre noire : exclus d'office
   for (let i = 0; i < n; i++) if (keep[i]) { cy += i / w | 0; all++; } cy /= all || 1;
-  for (const R of [4, 8, 12, 18]) { // de plus en plus fort, si un reste de mur relie la branche au cintre
-    const list = regions(blur(bare, w, h, R).map(v => v > .93 ? 1 : 0), w, h).list.filter(r => r.n > n * .0008).sort((p, q) => q.n - p.n), own = new Uint8Array(n), q = new Int32Array(n), out = new Float32Array(n); let b = 0, hit = false;
+  let red = 0, seen = 0; for (let i = 0; i < n; i++) if (keep[i] && i > n * .4) { seen++; if (sat(i) > .42) red++; } const vivid = red > seen * .7 && red > n * .2; // article très coloré : aucun risque de le prendre pour du bois
+  const soft = vivid && blur(L, w, h, 6), wood = vivid && bare.map((v, i) => v && soft[i] > 78 ? 1 : 0);
+  for (const [R, loose] of [[4], [8], [12], [18], ...(vivid ? [[18, true], [13, true]] : [])]) { // derniers essais : branche collée au cintre, on se limite à sa partie épaisse et claire
+    const bois = loose ? wood : bare; // de plus en plus fort, si un reste de mur relie la branche au cintre
+    const list = regions(blur(bois, w, h, R).map(v => v > .93 ? 1 : 0), w, h).list.filter(r => r.n > n * .0008).sort((p, q) => q.n - p.n), own = new Uint8Array(n), far = new Uint8Array(n), q = new Int32Array(n), out = new Float32Array(n); let b = 0, hit = false;
     list.slice(0, 250).forEach((r, k) => { for (const p of r.px) { own[p] = k + 1; q[b++] = p; } }); // chaque point gardé va au bloc le plus proche
-    for (let a = 0; a < b; a++) { const p = q[a], x = p % w; for (const v of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (v >= 0 && v < n && bare[v] && !own[v]) { own[v] = own[p]; q[b++] = v; } }
+    for (let a = 0; a < b; a++) { const p = q[a], x = p % w; for (const v of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (v >= 0 && v < n && bois[v] && !own[v] && (!loose || far[p] < R * 1.3)) { own[v] = own[p]; far[v] = far[p] + 1; q[b++] = v; } }
     list.slice(0, 250).forEach((r, k) => {
       const hiY = new Int32Array(w).fill(h), loY = new Int32Array(w).fill(-1); let l = w, rr = -1, y = 0, c = 0, over = 0, under = 0, cols = 0;
       for (let i = 0; i < b; i++) { const p = q[i]; if (own[p] !== k + 1) continue; const X = p % w, Y = p / w | 0; if (Y < hiY[X]) hiY[X] = Y; if (Y > loY[X]) loY[X] = Y; l = Math.min(l, X); rr = Math.max(rr, X); y += Y; c++; }
       for (let x = 0; x < w; x++) if (loY[x] >= 0) { cols++; const u = hiY[x] - 3, d = loY[x] + 3; if (u < 0 || !keep[u * w + x]) over++; if (d >= h || !keep[d * w + x]) under++; }
       const bot = Math.max(...loY), top = Math.min(...hiY), m = [median(r.px, i => L[i]), median(r.px, sat), median(r.px, i => mid[i])];
-      const ok = c < all * .6 && y / c < cy && y / c < h * .45 && bot < h * .62 && (l < 4 || rr > w - 5) && m[0] > 45 && m[1] < .45 && m[2] > .00012 && median(r.px, warm) > -14 && over > cols * .7 && under > cols * .5 && (rr - l > w * .2 || top < 4);
+      const ok = c < all * .6 && y / c < cy && y / c < h * .45 && bot < h * .62 && (l < 4 || rr > w - 5) && m[0] > 45 && m[1] < .45 && m[2] > .00012 && median(r.px, warm) > -14 && over > cols * .7 && (loose ? m[0] > 80 && c > n * .012 : under > cols * .5) && (rr - l > w * .2 || top < 4);
       if (ok) { hit = true; for (let i = 0; i < b; i++) if (own[q[i]] === k + 1) out[q[i]] = 1; }
     });
     if (!hit) continue;
     // liserés autour du cintre : retirés ; morsures dans le bois très éclairé : refermées en suivant le contour, dessus et dessous
+    if (loose) { // colonne par colonne : une pince qui dépasse dessous est retirée, l'ombre et les bouts de la branche sont ajoutés
+      const T = new Int32Array(w).fill(-1), B = new Int32Array(w).fill(-1), V = 48, bark = p => keep[p] && sat(p) < .43, res = new Float32Array(n);
+      for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) if (out[y * w + x]) { if (T[x] < 0) T[x] = y; else if (y - B[x] > 6) break; B[x] = y; }
+      const slide = (v, f) => v.map((q, x) => { if (q < 0) return q; let m = q; for (let k = Math.max(0, x - V); k <= Math.min(w - 1, x + V); k++) if (v[k] >= 0) m = f(m, v[k]); return m; }), D = slide(slide(B, Math.min), Math.max);
+      const grow = (x, t, b) => { let u = t, d = b; while (u > 0 && t - u < 30 && bark((u - 1) * w + x)) u--; if (t - u >= 30) u = t; while (d < h - 1 && d - b < 34 && bark((d + 1) * w + x)) d++; if (d - b >= 34) d = b; return [u, d]; };
+      for (let x = 0; x < w; x++) if (T[x] >= 0) [T[x], B[x]] = grow(x, T[x], Math.max(T[x], Math.min(B[x], D[x])));
+      for (const s of [1, -1]) for (let x = s > 0 ? 1 : w - 2; x >= 0 && x < w; x += s) { // bouts et creux : toute l'épaisseur du bois, tant qu'elle ressemble à celle de la colonne voisine
+        const o = x - s; if (T[o] < 0) continue; let u = -1, d = -2;
+        for (let y = T[o]; y <= B[o]; y++) if (bark(y * w + x)) { let a = y, b = y; while (a > 0 && bark((a - 1) * w + x)) a--; while (b < h - 1 && bark((b + 1) * w + x)) b++; if (b - a > d - u) { u = a; d = b; } y = b; }
+        if (u < 0 || d - u < 3) continue; const thick = B[o] - T[o];
+        if (d - u <= thick + 8 || Math.abs(u - T[o]) < 8 && Math.abs(d - B[o]) < 8) { if (T[x] < 0 || d - u > B[x] - T[x]) { T[x] = u; B[x] = d; } }
+        else if (T[x] < 0) { T[x] = Math.max(u, T[o] - 2); B[x] = Math.min(d, B[o] + 2); }
+      }
+      for (let x = 0; x < w; x++) if (T[x] >= 0) for (let y = T[x]; y <= B[x]; y++) if (keep[y * w + x]) res[y * w + x] = 1;
+      return res;
+    }
     const fat = blur(blur(out, w, h, 3).map(v => v > .9 ? 1 : 0), w, h, 5); for (let i = 0; i < n; i++) if (fat[i] < .01) out[i] = 0;
     let area = 0, wide = 0; for (let x = 0; x < w; x++) { let t = 0; for (let y = 0; y < h; y++) t += out[y * w + x]; if (t) { area += t; wide++; } }
     const S = Math.round(Math.max(16, Math.min(50, area / (wide || 1) * .5))), run = (v, f) => v.map((_, x) => { let m = v[x]; for (let k = Math.max(0, x - S); k <= Math.min(w - 1, x + S); k++) m = f(m, v[k]); return m; }), up = [], dn = [];

@@ -43,7 +43,7 @@ function edgeColor(px) {
 }
 const flat = (v, { w, h }) => { const c = canvas(w, h), d = new ImageData(w, h); v.forEach((a, i) => { d.data[i * 4 + 3] = a * 255; }); c.getContext('2d').putImageData(d, 0, 0); return c; };
 // nets : les deux analyses déjà faites, gardées pour rouvrir la photo sans tout recalculer
-async function cut(src, nets) {
+async function cut(src, nets, how) {
   const px = grab(x => x.drawImage(src, 0, 0, N, N)), a = nets ? nets[0].slice() : await look(src, edgeColor(px), .18);
   let unsure = 0; for (let i = 0; i < a.length; i++) if (a[i] > 30 && a[i] < 225) unsure++;
   let lo = .2, hi = .55, vague = false; const one = a.slice(); let two = one;
@@ -51,10 +51,11 @@ async function cut(src, nets) {
     const ch = [[], [], []]; for (let i = 0; i < a.length; i += 37) if (a[i] < 8) for (let k = 0; k < 3; k++) ch[k].push(px[i * 4 + k]);
     if (ch[0].length > 200) { const b = nets ? nets[1].slice() : await look(src, ch.map(c => c.sort((p, q) => p - q)[c.length >> 1]), .1); two = b.slice(); const wob = b.reduce((n, v) => n + (v > 60 && v < 195), 0); if (wob < b.length * .075) { a.set(b); lo = .4; hi = .65; } else { vague = true; for (let i = 0; i < a.length; i++) if (b[i] > 190) a[i] = Math.max(a[i], b[i]); } } // second avis hésitant : on garde le premier, complété par ce dont le second est sûr
   }
-  const mur = wall(src, one, two);
+  const mur = wall(src, one, two, how);
   const sure = gray(mur ? new Uint8ClampedArray(a.length).fill(255) : a), body = vague && solid(a), raw = a.slice();
   for (let i = 0; i < a.length; i++) { const t = Math.min(1, Math.max(0, (a[i] / 255 - lo) / (hi - lo))); a[i] = Math.max(255 * t * t * (3 - 2 * t), body ? body[i] : 0); }
   clean(a); plug(a, raw);
+  let lone = !mur && how === 2; if (lone) { let t = 0, lost = 0; for (let i = 0; i < a.length; i += 7) { const m = Math.max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]); if ((m - Math.min(px[i * 4], px[i * 4 + 1], px[i * 4 + 2])) / (m + 20) > .42) { t++; if (a[i] < 128) lost++; } } if (lost > t * .1) lone = false; } // article détouré sans mur reconnu : refusé s'il perd une partie colorée
   if (mur) { // mur reconnu : tout le reste de la photo est gardé tel quel
     const g = grab(x => x.drawImage(flat(mur.keep, mur), 0, 0, N, N)); for (let i = 0; i < a.length; i++) a[i] = g[i * 4 + 3];
   }
@@ -69,7 +70,7 @@ async function cut(src, nets) {
   // haut de l'article au centre (crochet du cintre)
   let hx = 0, hc = 0; for (let y = top; y < Math.min(N, top + 12); y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128 && !(lb && lb[(y * N + x) * 4 + 3] > 60)) { hx += x; hc++; }
   const full = canvas(src.width, src.height), fx = full.getContext('2d'); fx.imageSmoothingQuality = 'high'; fx.drawImage(gray(a), 0, 0, full.width, full.height);
-  return { nets: nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur, limb: mur && mur.limb && flat(mur.limb, mur), box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12 };
+  return { nets: nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur || lone, limb: mur && mur.limb && flat(mur.limb, mur), box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12 };
 }
 // zones où l'analyse hésite d'une maille à l'autre (carreaux, tissu de la couleur du mur) : l'intérieur de l'article est rebouché
 function solid(a) {
@@ -214,7 +215,7 @@ async function ensure(it) {
   hot = [it, ...hot.filter(i => i !== it && items.includes(i))];
   if (!it.src) it.src = await toCanvas(it.f, 1600);
   if (!it.mask) {
-    const nets = it.png && await Promise.all(it.png.map(unpack)), res = await cut(it.src, nets && (nets[1] ? nets : [nets[0], nets[0]])).catch(e => { if (scene !== 'photo') throw e; }); if (!res) return; // « Embellir » marche aussi sans réseau
+    const nets = it.png && await Promise.all(it.png.map(unpack)), res = await cut(it.src, nets && (nets[1] ? nets : [nets[0], nets[0]]), it.how).catch(e => { if (scene !== 'photo') throw e; }); if (!res) return; // « Embellir » marche aussi sans réseau
     const { nets: got, ...r } = res; Object.assign(it, r); it.plain = null; it.base = it.mask; it.art = null;
     if (!it.png) it.png = await Promise.all((got[1] === got[0] ? [got[0]] : got).map(pack));
     if (!it.mode) place(it, it.close || it.hung ? 'origine' : 'pend');
@@ -225,11 +226,11 @@ async function trim() { for (const it of hot.slice(HOT)) if (it.done && !vue.ope
 const state = it => ({ o: { ...it.o }, mode: it.mode, raw: !!it.raw, hand: !!it.hand, touch: !!it.touch, strokes: it.strokes.slice() });
 async function save(it) {
   if (!items.includes(it)) return; if (it.done && !it.jpg && it.out) it.jpg = await toBlob(it.out);
-  if (items.includes(it)) await keep({ id: 'decor' + it.id, kind: 'decor', ord: it.id, f: it.f, png: it.png, jpg: it.done ? it.jpg : null, st: state(it), info: { col: it.col, close: it.close, hung: it.hung, flat: it.flat, box: it.box } });
+  if (items.includes(it)) await keep({ id: 'decor' + it.id, kind: 'decor', ord: it.id, f: it.f, png: it.png, jpg: it.done ? it.jpg : null, st: state(it), info: { how: it.how, col: it.col, close: it.close, hung: it.hung, flat: it.flat, box: it.box } });
 }
 const picture = async it => it.out || toCanvas(it.jpg, 1600);
 async function restore() {
-  for (const r of await kept('decor')) { const it = { id: r.ord, f: r.f, png: r.png, jpg: r.jpg, ...r.info, ...r.st, hist: [] }; n = Math.max(n, r.ord); if (r.jpg) try { it.out = await toCanvas(r.jpg, 1600); thumb(it); it.out = null; it.done = true; } catch {} items.push(it); }
+  for (const r of await kept('decor')) { const it = { id: r.ord, f: r.f || r.jpg, png: r.f && r.png && r.png.every(Boolean) ? r.png : null, jpg: r.jpg, ...r.info, ...r.st, hist: [] }; n = Math.max(n, r.ord); if (!it.f) { drop(r.id); continue; } if (r.jpg) try { it.out = await toCanvas(r.jpg, 1600); thumb(it); it.out = null; it.done = true; } catch {} items.push(it); }
   items.sort((a, b) => a.id - b.id); draw();
 }
 
@@ -249,6 +250,22 @@ async function run() {
   harmonize(); for (const it of items.filter(i => i.done && i.stale)) { await refresh(it); await save(it); await trim(); }
   busy = false; status(''); stop(); draw();
 }
+// Régénérer une seule photo : chaque appui essaie une autre façon de reconnaître le mur, puis revient à la première
+const WAYS = ['Mur reconnu automatiquement', 'Mur reconnu à la couleur', 'Article détouré'];
+async function again(it) {
+  if (moving || busy) return toast('Encore un instant, les photos se terminent');
+  if ((it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
+  busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
+  try {
+    await ensure(it); const shot = c => { const t = canvas(48, 64); t.getContext('2d').drawImage(c, 0, 0, 48, 64); return t.getContext('2d').getImageData(0, 0, 48, 64).data; }, was = shot(it.out || await picture(it)); let diff = 0;
+    for (let k = 0; k < 3 && diff < 1; k++) { // on saute les essais qui donnent la même image
+      it.how = ((it.how || 0) + 1) % 3; Object.assign(it, { mask: null, base: null, art: null, plain: null, limb: null, mode: null, strokes: [], hist: [], raw: false, hand: false, touch: false, o: { ...DEF } });
+      if (!it.out && !it.src) it.src = await toCanvas(it.f, 1600); await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; for (let i = 0; i < now.length; i++) diff += Math.abs(now[i] - was[i]) / now.length;
+    }
+    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(diff < 1 ? 'Même résultat : c\'est le meilleur trouvé' : `Essai ${it.how + 1} sur 3 : ${WAYS[it.how]}`, 3500);
+  } catch (e) { toast('Échec : ' + e.message, 5000); }
+  busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { vue.redraw(it.out); sync(); }
+}
 function status(t, p) { $('#decStatus').hidden = !t; $('#decStatusText').textContent = t; $('#decBar').style.width = (p ? p * 100 : 0) + '%'; $('#decBar').parentNode.hidden = !p; }
 function draw() {
   $('#decEmpty').hidden = items.length > 0; $('#decFull').hidden = !items.length; $('#decCount').textContent = items.length || '';
@@ -259,7 +276,7 @@ function draw() {
     g.append(el('div', { class: 'pic' + (it.done || it.err ? '' : ' wait') + (it.err ? ' check' : '') },
       el('button', { class: 'open', 'aria-label': it.err ? 'Réessayer' : 'Ajuster', onclick: () => it.done ? edit(it) : it.err && (delete it.err, delete it.told, run()) }, it.done ? it.view : it.thumb),
       el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => { items = items.filter(i => i !== it); drop('decor' + it.id); draw(); } }, icon('x')),
-      it.err ? el('span', { class: 'flag' }, 'Réessayer') : null));
+      it.err ? el('span', { class: 'flag' }, 'Réessayer') : it.done ? el('button', { class: 'again', 'aria-label': 'Régénérer cette photo', onclick: () => again(it) }, icon('redo')) : null));
     if (it.err && !it.told) { it.told = true; toast('Échec : ' + it.err, 5000); }
   }
   $$('#decFull .bar button').forEach(b => { b.disabled = b.id !== 'decMore' && !items.some(i => i.done); });
@@ -342,6 +359,7 @@ export function init({ toAd }) {
   $('#decSave').onclick = async () => { if (early()) return; const b = await results(), s = saveSeries(b, 'decor', items.filter(i => i.done).map(i => i.f)); await share(b, 'decor_' + stamp()); if (await s) toast('Gardé dans Séries'); };
   $('#decAd').onclick = async () => { if (!early()) toAd(await results()); };
   $('#sceneDel').onclick = async () => { const c = customs.find(c => c.url === scene); if (c && confirm('Supprimer ce décor ?')) { await mine.del(c.id); await choose('auto'); await scenes(); } };
+  $('#vAgain').onclick = () => E && again(E);
   $$('#deTabs button').forEach(t => { t.onclick = () => { panel = t.dataset.tab; tool = null; sync(); }; });
   $('#vEdit').onclick = () => openTray($('#vTray').hidden);
   $$('#vTray input[type=range]').forEach(i => {
