@@ -44,8 +44,8 @@ export function wall(src, a, b) {
   }
   // petits jours fermés (sous un cintre, entre deux anses) : même teinte que le mur, et l'analyse n'y voit pas d'article
   { const g = gap(I1, L1, [8, 24, 80, 400]); for (const r of regions(map(i => !W[i] && tx[i] < .13 && (hi[i] < .35 || (tx[i] < grain && hi[i] < .97 && i < n * .75)) && g.dc(i) < .05 && Math.abs(g.dl(i)) < .32 ? 1 : 0), w, h).list) if (r.n > 120 && median(r.px, i => tx[i]) < .16 && (r.px.some(p => W[p - 1] || W[p + 1] || W[p - w] || W[p + w]) || median(r.px, g.dl) < .05)) { let top = r.px[0]; for (const p of r.px) if (p < top) top = p; if (roof(top) || median(r.px, i => mid[i]) < .0004) paint(r.px, 1); } }
-  // dessus de la branche très éclairé : on referme les morsures
-  { const K = W.map(v => 1 - v), big = blur(K, w, h, 7), D = big.map(v => v > .04 ? 1 : 0), E = blur(D, w, h, 7); for (let i = 0; i < n * .5; i++) if (W[i] && E[i] > .97 && mid[i] > .0004 && !roof(i)) K[i] = 2; for (let i = 0; i < n * .5; i++) if (K[i] === 2) W[i] = 0; }
+  // petit coin de mur très éclairé resté sous un bras de cintre
+  for (const r of regions(map(i => !W[i] && sat(i) < .12 && L[i] > 140 && tx[i] < grain && mid[i] < .0006 ? 1 : 0), w, h).list) if (r.n > 40 && r.n < n * .003 && r.px.some(p => W[p - 1] || W[p + 1] || W[p - w] || W[p + w])) { let t = 0, u = 0; const on = new Set(r.px); for (const p of r.px) if (!on.has(p - w)) { t++; for (let k = 2; k < 14; k++) { const v = p - k * w; if (v >= 0 && !W[v] && !on.has(v) && (sat(v) > .4 || L[v] < 45)) { u++; break; } } } if (u > t * .5) paint(r.px, 1); }
   const sm = blur(W, w, h, 1); for (let i = 0; i < n; i++) W[i] = sm[i] > .5 ? 1 : 0;
   // poussières sur le mur : retirées ; trous dans l'article : rebouchés
   const mean = r => { let t = 0; for (const p of r.px) t += hi[p]; return t / r.n; };
@@ -71,5 +71,35 @@ export function wall(src, a, b) {
     const y0 = best.lo / w | 0, y1 = best.hiP / w | 0; let x = best.lo % w; const row = {}; for (const p of best.r.px) { const y = p / w | 0, v = up[p] * best.sg; if (!row[y] || v > row[y][0]) row[y] = [v, p % w]; }
     for (let y = Math.max(0, y0 - 7); y <= Math.min(h - 1, y1 + 7); y++) { if (row[y]) x = row[y][1]; for (let k = -1; k < 2; k++) if (x + k >= 0 && x + k < w) thin[y * w + x + k] = 1; }
   }
-  return { w, h, cover, wire: !!best, thin, keep: W.map((v, i) => 1 - v) };
+  const keep = W.map(v => 1 - v), limb = branch(keep, w, h, L, sat, mid, i => Is[0][i] - Is[2][i]);
+  return { w, h, cover, wire: !!best, thin, keep, limb };
+}
+// Branche de la photo : bloc séparé de l'article, clair et peu coloré, en haut, qui sort du cadre sur un côté. Sert à lui donner la teinte du bois du décor.
+// En cas de doute on rend null : teindre un bout d'article serait pire que laisser une branche grise.
+function branch(keep, w, h, L, sat, mid, warm) {
+  const n = w * h, bare = keep.map((v, i) => v && sat(i) < .43 && L[i] > 38 && warm(i) > -20 ? 1 : 0); let cy = 0, all = 0; // cintre coloré, barre noire : exclus d'office
+  for (let i = 0; i < n; i++) if (keep[i]) { cy += i / w | 0; all++; } cy /= all || 1;
+  for (const R of [4, 8, 12, 18]) { // de plus en plus fort, si un reste de mur relie la branche au cintre
+    const list = regions(blur(bare, w, h, R).map(v => v > .93 ? 1 : 0), w, h).list.filter(r => r.n > n * .0008).sort((p, q) => q.n - p.n), own = new Uint8Array(n), q = new Int32Array(n), out = new Float32Array(n); let b = 0, hit = false;
+    list.slice(0, 250).forEach((r, k) => { for (const p of r.px) { own[p] = k + 1; q[b++] = p; } }); // chaque point gardé va au bloc le plus proche
+    for (let a = 0; a < b; a++) { const p = q[a], x = p % w; for (const v of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (v >= 0 && v < n && bare[v] && !own[v]) { own[v] = own[p]; q[b++] = v; } }
+    list.slice(0, 250).forEach((r, k) => {
+      const hiY = new Int32Array(w).fill(h), loY = new Int32Array(w).fill(-1); let l = w, rr = -1, y = 0, c = 0, over = 0, under = 0, cols = 0;
+      for (let i = 0; i < b; i++) { const p = q[i]; if (own[p] !== k + 1) continue; const X = p % w, Y = p / w | 0; if (Y < hiY[X]) hiY[X] = Y; if (Y > loY[X]) loY[X] = Y; l = Math.min(l, X); rr = Math.max(rr, X); y += Y; c++; }
+      for (let x = 0; x < w; x++) if (loY[x] >= 0) { cols++; const u = hiY[x] - 3, d = loY[x] + 3; if (u < 0 || !keep[u * w + x]) over++; if (d >= h || !keep[d * w + x]) under++; }
+      const bot = Math.max(...loY), top = Math.min(...hiY), m = [median(r.px, i => L[i]), median(r.px, sat), median(r.px, i => mid[i])];
+      const ok = c < all * .6 && y / c < cy && y / c < h * .45 && bot < h * .62 && (l < 4 || rr > w - 5) && m[0] > 45 && m[1] < .45 && m[2] > .00012 && median(r.px, warm) > -14 && over > cols * .7 && under > cols * .5 && (rr - l > w * .2 || top < 4);
+      if (ok) { hit = true; for (let i = 0; i < b; i++) if (own[q[i]] === k + 1) out[q[i]] = 1; }
+    });
+    if (!hit) continue;
+    // liserés autour du cintre : retirés ; morsures dans le bois très éclairé : refermées en suivant le contour, dessus et dessous
+    const fat = blur(blur(out, w, h, 3).map(v => v > .9 ? 1 : 0), w, h, 5); for (let i = 0; i < n; i++) if (fat[i] < .01) out[i] = 0;
+    let area = 0, wide = 0; for (let x = 0; x < w; x++) { let t = 0; for (let y = 0; y < h; y++) t += out[y * w + x]; if (t) { area += t; wide++; } }
+    const S = Math.round(Math.max(16, Math.min(50, area / (wide || 1) * .5))), run = (v, f) => v.map((_, x) => { let m = v[x]; for (let k = Math.max(0, x - S); k <= Math.min(w - 1, x + S); k++) m = f(m, v[k]); return m; }), up = [], dn = [];
+    for (let x = 0; x < w; x++) { let a = h, b = -1; for (let y = 0; y < h; y++) if (out[y * w + x]) { if (y < a) a = y; b = y; } up.push(a); dn.push(b); }
+    const U = run(run(up, Math.min), Math.max), D = run(run(dn, Math.max), Math.min);
+    for (let x = 0; x < w; x++) if (dn[x] >= 0) { for (let y = U[x]; y < up[x]; y++) if (!keep[y * w + x]) keep[y * w + x] = out[y * w + x] = 1; for (let y = dn[x] + 1; y <= D[x]; y++) { if (keep[y * w + x]) break; keep[y * w + x] = out[y * w + x] = 1; } }
+    return out;
+  }
+  return null;
 }

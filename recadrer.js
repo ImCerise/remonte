@@ -1,4 +1,4 @@
-import { $, el, icon, toast, share, stamp, saveSeries, pick, go, canvas, toBlob } from './lib.js';
+import { $, el, icon, toast, share, stamp, saveSeries, newSeries, keep, drop, kept, copyOf, pick, go, canvas, toBlob } from './lib.js';
 import { detectViewerRect } from './crop.js';
 let items = [], n = 0;
 const detect = it => {
@@ -9,14 +9,20 @@ const render = it => {
   const r = it.rect, c = canvas(r.w, r.h);
   c.getContext('2d').drawImage(it.bmp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return toBlob(c);
 };
+const save = it => keep({ id: 'crop' + it.id, kind: 'crop', ord: it.id, f: it.f, rect: it.rect, check: it.check });
+const remove = it => { items = items.filter(i => i !== it); drop('crop' + it.id); draw(); };
+async function restore() {
+  for (const r of await kept('crop')) try { const bmp = await createImageBitmap(r.f); n = Math.max(n, r.ord); items.push({ id: r.ord, f: r.f, bmp, w: bmp.width, h: bmp.height, rect: r.rect, check: r.check }); } catch { drop(r.id); }
+  items.sort((a, b) => a.id - b.id); draw();
+}
 export const add = () => pick(true, load);
 export async function load(files) {
   go('crop');
   for (const f of files) {
     try {
-      const bmp = await createImageBitmap(f), it = { id: ++n, bmp, w: bmp.width, h: bmp.height };
+      const bmp = await createImageBitmap(f), it = { id: n = Math.max(n + 1, Date.now()), bmp, w: bmp.width, h: bmp.height };
       const r = detect(it); it.rect = r || { x: 0, y: 0, w: it.w, h: it.h }; it.check = !r;
-      items.push(it); draw();
+      items.push(it); draw(); copyOf(f).then(b => { it.f = b; if (items.includes(it)) save(it); });
     } catch { toast('Image illisible : ' + f.name); }
   }
 }
@@ -28,7 +34,7 @@ function draw() {
     c.getContext('2d').drawImage(it.bmp, it.rect.x, it.rect.y, it.rect.w, it.rect.h, 0, 0, c.width, c.height);
     g.append(el('div', { class: 'pic' },
       el('button', { class: 'open', 'aria-label': 'Ajuster le cadre', onclick: () => edit(it) }, c),
-      el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => { items = items.filter(i => i !== it); draw(); } }, icon('x'))));
+      el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => remove(it) }, icon('x'))));
   }
   const t = todo().length; $('#cropTodo').hidden = !t; $('#cropTodoN').textContent = t + (t > 1 ? ' photos à cadrer' : ' photo à cadrer');
   $('#cropCount').textContent = items.length || '';
@@ -39,18 +45,19 @@ const next = () => { const t = todo()[0]; t ? edit(t) : close(); };
 const ready = f => async () => { if (todo().length) { next(); toast('Cadre d\'abord cette photo'); return; } await f(await Promise.all(items.map(render))); };
 export function init({ toDecor, toAd }) {
   $('#cropAdd').onclick = $('#cropMore').onclick = add;
-  $('#cropClear').onclick = () => { items = []; draw(); };
+  $('#cropClear').onclick = () => { if (!confirm('Retirer toutes ces photos ? Tes séries enregistrées restent.')) return; items.forEach(i => drop('crop' + i.id)); items = []; newSeries('crop'); draw(); };
   $('#cropFrame').onclick = next;
-  $('#cropSave').onclick = ready(async b => { if (await share(b, 'remonte_' + stamp()) && await saveSeries(b)) toast('Enregistré'); });
+  $('#cropSave').onclick = ready(async b => { const s = saveSeries(b, 'crop'); await share(b, 'remonte_' + stamp()); if (await s) toast('Gardé dans Séries'); });
   $('#cropDecor').onclick = ready(toDecor);
   $('#cropAd').onclick = ready(toAd);
   $('#edCancel').onclick = close;
-  $('#edDrop').onclick = () => { const w = E.it.check; items = items.filter(i => i !== E.it); draw(); w ? next() : close(); };
+  $('#edDrop').onclick = () => { const w = E.it.check; remove(E.it); w ? next() : close(); };
   $('#edAuto').onclick = () => { const r = detect(E.it); r ? (E.r = r, paint()) : toast('Aucun cadre trouvé sur cette image'); };
   $('#edDone').onclick = () => {
     const { it, r } = E, was = it.check, same = it.check ? items.filter(i => i !== it && i.check && i.w === it.w && i.h === it.h) : [];
     it.rect = r; it.check = false;
-    if (same.length && confirm(`Appliquer ce cadre aux ${same.length} autres photos à ajuster ?`)) same.forEach(i => { i.rect = { ...r }; i.check = false; });
+    if (same.length && confirm(`Appliquer ce cadre aux ${same.length} autres photos à ajuster ?`)) same.forEach(i => { i.rect = { ...r }; i.check = false; save(i); });
+    save(it);
     draw(); was ? next() : close();
   };
   const cv = $('#edCanvas');
@@ -70,6 +77,7 @@ export function init({ toDecor, toAd }) {
     E.r = { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) }; paint();
   };
   cv.onpointerup = cv.onpointercancel = () => { E.drag = null; };
+  restore();
 }
 // --- cadre à la main
 const E = {};

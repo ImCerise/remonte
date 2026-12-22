@@ -24,3 +24,40 @@ Réponds uniquement avec un objet JSON valide, sans texte autour :
 
 const TPL_ONE = "Consigne : utilise ce modèle comme guide de mise en forme et de style, adapte ses champs à l'article réel, renseigne tout ce qui est visible sur les photos, n'ajoute aucune phrase commerciale absente du modèle et n'invente aucune valeur invisible.";
 const TPL_MULTI = "Consigne : choisis le modèle le mieux adapté au type d'article réel, sans mélanger les modèles. Utilise-le comme guide de mise en forme et de style, adapte ses champs à l'article, renseigne tout ce qui est visible sur les photos, n'ajoute aucune phrase commerciale absente du modèle et n'invente aucune valeur invisible.";
+
+// Modèles livrés avec l'app : toujours présents, une mise à jour ne les efface pas. Une version modifiée sur le téléphone passe devant.
+const BUILT = [
+  { id: 'mien', name: 'Mon modèle', text: `Le titre est : 🌟[Type d'article] [Genre] [Marque] - Taille [Taille] - [État] - [Couleur] [Maximum 100 caractères]
+
+Détails :
+ * Taille : [Taille] 📏
+ * Marque : [Marque] 🏷️
+ * Détails clés : [coupe, col, manches, détails remarquables] 👚
+ 🌟Matière : [composition en %]. ☁️
+ 🎨Couleur : [couleur précise]
+ 📏Mesures approximatives :
+   * Aisselle à aisselle : [X] cm
+   * Longueur totale : [X] cm
+ ✅État : [état] 👍. [Défauts éventuels, localisés précisément, ou « Aucun défaut notable »] ✨
+
+[14 hashtags : marque, type d'article, couleur, taille, détails de style, saison, mots génériques de seconde main et Vinted]` },
+  { id: 'sobre', name: 'Sobre', text: `Titre : [Type d'article] [Marque] [Couleur] [Taille] (80 caractères maximum, sans emoji)
+
+[Type d'article] [Marque], [couleur précise], [motif ou détail visible].
+
+Taille : [Taille]
+Matière : [composition]
+Mesures : [mesures utiles pour cet article, en cm]
+État : [état]. [Défauts localisés, ou « Aucun défaut visible »]
+
+[8 hashtags]` },
+  { id: 'phrases', name: 'En phrases', text: `Titre : [Type d'article] [Marque] - [Couleur] - [Taille] (80 caractères maximum, sans emoji)
+
+[Type d'article] de la marque [Marque], [couleur précise], en taille [Taille]. [Une phrase factuelle sur la coupe ou la forme et les détails visibles : col, fermeture, poches, motif.]
+
+[Une phrase sur la matière.] [Une phrase avec les mesures utiles pour cet article, en cm.]
+
+[Une phrase sur l'état : défauts localisés précisément, ou « Je n'ai pas vu de défaut ».]
+
+[10 hashtags]` }
+];

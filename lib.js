@@ -57,7 +57,7 @@ export async function share(blobs, name) {
   const files = blobs.map((b, i) => new File([b], `${name}_${i + 1}.jpg`, { type: 'image/jpeg' }));
   if (navigator.canShare && navigator.canShare({ files })) {
     try { await navigator.share({ files }); return true; }
-    catch (e) { if (e.name === 'AbortError') return false; }
+    catch (e) { if (e.name === 'AbortError') return false; if (e.name === 'NotAllowedError') { toast('Touche Enregistrer encore une fois pour envoyer dans Photos', 4500); return false; } }
   }
   files.forEach((f, i) => setTimeout(() => {
     const a = el('a', { download: f.name }); a.href = URL.createObjectURL(f); a.click();
@@ -67,10 +67,21 @@ export async function share(blobs, name) {
 }
 export const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
 export const series = store('remonte', 'series');
-export async function saveSeries(blobs) {
-  try { await series.put({ id: Date.now(), date: Date.now(), blobs }); return true; }
-  catch { toast('Plus de place sur le téléphone : supprime une série'); return false; }
+// Même travail enregistré deux fois : la série est mise à jour au lieu d'être doublée. `srcs` : photos avant décor.
+export async function saveSeries(blobs, from, srcs) {
+  const K = 'remonte_serie_' + from, id = +localStorage.getItem(K) || Date.now();
+  try {
+    const old = (await series.all()).find(s => s.id === id); await series.put({ id, date: old ? old.date : Date.now(), name: old && old.name, blobs, srcs });
+    localStorage.setItem(K, id); return true;
+  } catch { toast('Plus de place sur le téléphone : supprime une série', 5000); return false; }
 }
+export const newSeries = from => localStorage.removeItem('remonte_serie_' + from);
+// Travail en cours, gardé sur le téléphone jusqu'à ce qu'on le retire
+const desk = store('remonte_travail', 't'); let full = false;
+export const keep = async rec => { try { await desk.put(rec); } catch { if (!full) { full = true; toast('Plus de place : ce travail ne sera pas gardé à la fermeture', 5000); } } };
+export const drop = id => desk.del(id).catch(() => {});
+export const kept = async kind => (await desk.all().catch(() => [])).filter(r => r.kind === kind).sort((a, b) => a.ord - b.ord);
+export const copyOf = async f => new Blob([await f.arrayBuffer()], { type: f.type || 'image/jpeg' });
 // Ouvre le choix de photos
 export function pick(multiple, cb) {
   const i = $('#picker'); i.multiple = multiple; i.value = '';

@@ -86,7 +86,7 @@
       <div class="paper"><div class="ph"><h2>Titre</h2><button class="round" data-copy="#title" aria-label="Copier le titre"><svg><use href="#i-copy"/></svg></button></div><textarea id="title" rows="2" aria-label="Titre"></textarea></div>
       <div class="paper"><div class="ph"><h2>Description</h2><button class="round" data-copy="#body" aria-label="Copier la description"><svg><use href="#i-copy"/></svg></button></div><textarea id="body" aria-label="Description"></textarea></div>
       <details class="fold warn" id="checkList"><summary>À vérifier <b></b><svg><use href="#i-chev"/></svg></summary><ul></ul></details>
-      <details class="fold warn" id="flawList"><summary>Défauts signalés <b></b><svg><use href="#i-chev"/></svg></summary><ul></ul></details>
+      <details class="fold bad" id="flawList"><summary>Défauts signalés <b></b><svg><use href="#i-chev"/></svg></summary><ul></ul></details>
       <div class="pair"><button class="second write">Réécrire</button><button class="main" id="adNew">Nouvelle annonce</button></div>
     </div>
   </div>
@@ -94,7 +94,7 @@
 
 <section class="screen" id="s-series" hidden>
   <header class="top"><h1>Séries</h1></header>
-  <div id="serEmpty" class="empty" hidden><button class="blob" data-go="crop"><svg><use href="#i-crop"/></svg><span>Créer ma première série</span></button></div>
+  <div id="serEmpty" class="empty" hidden><button class="blob" data-go="crop"><svg><use href="#i-crop"/></svg><span>Créer ma première série</span></button><p class="hint">Chaque « Enregistrer » garde tes photos ici, jusqu'à ce que tu les supprimes.</p></div>
   <div id="serList"></div>
 </section>
 </main>
@@ -112,13 +112,17 @@
   <div class="stage"><canvas id="edCanvas"></canvas></div>
 </div>
 
-<div class="editor" id="decEditor" hidden>
-  <div class="ebar"><button class="pill" id="deBefore">Original</button><button class="pill ok" id="deDone">Terminé</button></div>
-  <div class="stage"><canvas id="deCanvas"></canvas></div>
-  <div class="tray">
-    <div class="seg" id="deTools"><button data-tool="move"><svg><use href="#i-move"/></svg>Déplacer</button><button data-tool="erase"><svg><use href="#i-erase"/></svg>Gommer</button><button data-tool="restore"><svg><use href="#i-brush"/></svg>Restaurer</button></div>
-    <div class="seg" id="dePlace"><button data-mode="origine">D'origine</button><button data-mode="pend">Accroché</button><button data-mode="pose">Posé</button></div>
-    <div class="sliders"><label>Taille<input type="range" data-k="size" min="30" max="180"></label><label>Lumière<input type="range" data-k="light" min="-30" max="60"></label><label>Chaleur<input type="range" data-k="warm" min="-60" max="100"></label><label>Ombre<input type="range" data-k="shadow" min="0" max="100"></label></div>
+<div class="editor" id="viewer" hidden>
+  <div class="ebar"><button class="pill sq" id="vClose" aria-label="Fermer"><svg><use href="#i-x"/></svg></button><button class="pill" id="vOrig">Voir l'original</button></div>
+  <div class="stage" id="vStage"><canvas id="vCanvas"></canvas></div>
+  <div class="foot"><div class="count"><button id="vPrev" aria-label="Photo précédente"><svg class="left"><use href="#i-chev"/></svg></button><strong id="vCount" aria-live="polite"></strong><button id="vNext" aria-label="Photo suivante"><svg class="right"><use href="#i-chev"/></svg></button></div>
+    <button class="flap" id="vEdit" aria-expanded="false" aria-controls="vTray"><svg><use href="#i-chev"/></svg><span>Retoucher</span></button></div>
+  <div class="tray" id="vTray" hidden>
+    <div class="seg" id="deBack"><button id="deUndo">Annuler</button><button id="deAuto">Embellie</button><button id="deRaw">Originale</button></div>
+    <div class="tabs2" id="deTabs"><button data-tab="erase">Gomme</button><button data-tab="place">Place</button><button data-tab="light">Lumière</button></div>
+    <div class="panel" data-panel="erase"><div class="seg" id="deTools"><button data-tool="erase"><svg><use href="#i-erase"/></svg>Gommer</button><button data-tool="restore"><svg><use href="#i-brush"/></svg>Restaurer</button></div></div>
+    <div class="panel" data-panel="place" hidden><div class="seg" id="dePlace"><button data-mode="origine">D'origine</button><button data-mode="pend">Accroché</button><button data-mode="pose">Posé</button></div><div class="line"><button class="pill" data-tool="move"><svg><use href="#i-move"/></svg>Déplacer</button><label>Taille<input type="range" data-k="size" min="30" max="180"></label></div></div>
+    <div class="panel sliders" data-panel="light" hidden><label>Lumière<input type="range" data-k="light" min="-30" max="60"></label><label>Chaleur<input type="range" data-k="warm" min="-60" max="100"></label><label>Ombre<input type="range" data-k="shadow" min="0" max="100"></label></div>
   </div>
 </div>
 
