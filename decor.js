@@ -131,17 +131,21 @@ function tone(src) {
   const S = 160, c = canvas(S, S), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, S, S);
   const d = x.getImageData(0, 0, S, S).data, lum = [], m = [0, 0, 0]; let grey = 0;
   for (let i = 0; i < d.length; i += 4) { lum.push(.3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]); const x = Math.max(d[i], d[i + 1], d[i + 2]); if (x - Math.min(d[i], d[i + 1], d[i + 2]) < x * .3) { grey++; for (let k = 0; k < 3; k++) m[k] += Math.pow(d[i + k] / 255, 5); } } // dominante lue sur les seules zones presque grises : un tissu rouge ne bleuit plus la photo
-  lum.sort((a, b) => a - b); const q = f => lum[Math.floor(f * (lum.length - 1))], cl = (v, a, b) => Math.min(b, Math.max(a, v));
+  lum.sort((a, b) => a - b); const lit = lum[Math.floor(.985 * (lum.length - 1))]; m.fill(0); grey = 0; // dominante : lue sur le clair seulement, un tissu foncé garde sa teinte
+  for (let i = 0; i < d.length; i += 4) { const x = Math.max(d[i], d[i + 1], d[i + 2]); if (x > lit * .6 && x - Math.min(d[i], d[i + 1], d[i + 2]) < x * .3) { grey++; for (let k = 0; k < 3; k++) m[k] += Math.pow(d[i + k] / 255, 5); } }
+  const q = f => lum[Math.floor(f * (lum.length - 1))], cl = (v, a, b) => Math.min(b, Math.max(a, v));
   const e = m.map(v => Math.pow(v + 1e-6, 1 / 5)), avg = (e[0] + e[1] + e[2]) / 3, cast = e.map(v => avg / v - 1), big = Math.max(...cast.map(Math.abs)), fix = grey > S * S * .08 && big > .07 ? (big - .07) / big * .5 : 0, top = cl(q(.985), 135, 255); // petite dominante : c'est la couleur de l'article, on n'y touche pas
-  return { hi: top + (255 - top) * cl((top - 135) / 90, .15, .8), lo: 0, gamma: cl(Math.log(.5) / Math.log(cl(q(.5) / 255, .05, .95)), .88, 1), wb: cast.map(c => cl(1 + c * fix, .8, 1.3)) };
+  return { hi: top + (255 - top) * cl((top - 135) / 90, .15, .8), lo: 0, gamma: 1 - (1 - cl(Math.log(.5) / Math.log(cl(q(.5) / 255, .05, .95)), .88, 1)) * cl((205 - top) / 40, 0, 1), wb: cast.map(c => cl(1 + c * fix, .8, 1.3)) };
 }
+// relief de la photo, de 0 (déjà douce : on n'adoucit pas) à 1 (très accentuée par le téléphone)
+function crisp(p, b) { let t = 0, n = 0; for (let i = 0; i < p.length; i += 52) if (p[i + 3] > 200) { t += (p[i + 1] - b[i + 1]) ** 2; n++; } return Math.min(1, Math.max(0, (Math.sqrt(t / (n || 1)) - 7) / 6)); }
 // photo réglée ; warm et light viennent des curseurs
 function develop(it) {
   const { src, o } = it, t = it.tone = it.tone || tone(src), W = src.width, H = src.height, c = canvas(W, H), x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(it.fg || src, 0, 0);
   const bw = Math.round(W / 5), bh = Math.round(H / 5), sm = canvas(bw, bh), sx = sm.getContext('2d'); sx.imageSmoothingQuality = 'high'; sx.drawImage(it.fg || src, 0, 0, bw, bh);
   const bl = canvas(W, H), bx = bl.getContext('2d', { willReadFrequently: true }); bx.imageSmoothingQuality = 'high'; bx.drawImage(sm, 0, 0, W, H);
-  const d = x.getImageData(0, 0, W, H), p = d.data, b = bx.getImageData(0, 0, W, H).data, w = o.warm / 100, g = t.gamma * (1 - o.light / 100 * .55), K = it.mask ? -.22 : 0, vif = it.col ? Math.min(1, Math.max(0, ((Math.max(...it.col) - Math.min(...it.col)) / (Math.max(...it.col) + 1) - .25) / .3)) : 0, hi = t.hi + (250 - t.hi) * vif * .85, gm = g + (1 - t.gamma) * vif;
+  const d = x.getImageData(0, 0, W, H), p = d.data, b = bx.getImageData(0, 0, W, H).data, w = o.warm / 100, g = t.gamma * (1 - o.light / 100 * .55), K = it.mask ? -.22 * crisp(p, b) : 0, vif = it.col ? Math.min(1, Math.max(0, ((Math.max(...it.col) - Math.min(...it.col)) / (Math.max(...it.col) + 1) - .25) / .3)) : 0, hi = t.hi + (250 - t.hi) * vif * .85, gm = g + (1 - t.gamma) * vif;
   const L = [0, 1, 2].map(k => { const a = new Float32Array(256), m = (k === 0 ? 1 + .035 * w : k === 2 ? 1 - .1 * w : 1 + .004 * w) * (it.mask ? 1 : t.wb[k]); for (let i = 0; i < 256; i++) a[i] = 248 * Math.pow(Math.min(1.02, Math.max(0, (i - t.lo) / (hi - t.lo))), gm) * m; return a; });
   for (let i = 0; i < p.length; i += 4) {
     const v = K * (.3 * (p[i] - b[i]) + .59 * (p[i + 1] - b[i + 1]) + .11 * (p[i + 2] - b[i + 2]));
@@ -212,7 +216,7 @@ async function compose(it) {
   const t = canvas(W, H), y = t.getContext('2d'), b = it.box, l = px + b.l * w, r = px + b.r * w, tp = py + b.t * h, bt = py + b.b * h, G = Math.min(1, Math.abs(s.x)) * .2 + .06;
   y.imageSmoothingQuality = 'high'; y.drawImage(it.art, px, py, w, h); y.globalCompositeOperation = 'soft-light';
   const g = side > 0 ? y.createLinearGradient(l, tp, r, tp + (bt - tp) * .45) : y.createLinearGradient(r, tp, l, tp + (bt - tp) * .45);
-  g.addColorStop(0, `rgba(255,246,228,${G})`); g.addColorStop(.45, 'rgba(128,122,112,0)'); g.addColorStop(1, `rgba(58,36,18,${G})`);
+  g.addColorStop(0, `rgba(255,246,228,${G})`); g.addColorStop(.45, 'rgba(128,122,112,0)'); g.addColorStop(1, `rgba(58,36,18,${G * (it.col ? Math.min(1, Math.max(.15, (Math.max(...it.col) - 60) / 90)) : 1)})`); // article foncé : pas d'ombre en plus
   y.fillStyle = g; y.fillRect(0, 0, W, H); y.globalCompositeOperation = 'destination-in'; y.drawImage(it.art, px, py, w, h);
   x.drawImage(t, 0, 0); return c;
 }
@@ -275,7 +279,7 @@ async function again(it) {
   if ((it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
   busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
   try {
-    await ensure(it); const shot = c => { const t = canvas(240, 320), x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 240, 320); return x.getImageData(0, 0, 240, 320).data; }, was = shot(it.out || await picture(it)); let diff = 0, spot = '';
+    await ensure(it); const shot = c => { const t = canvas(240, 320), x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 240, 320); return x.getImageData(0, 0, 240, 320).data; }, old = it.out || await picture(it), was = shot(old); let diff = 0, spot = ''; if (E === it && orig) { mark(false); vue.redraw(old); }
     for (let k = 0; k < 3 && diff < 40; k++) { // on saute les essais qui donnent la même image
       it.how = ((it.how || 0) + 1) % 3; Object.assign(it, { mask: null, base: null, art: null, plain: null, limb: null, mode: null, strokes: [], hist: [], raw: false, hand: false, touch: false, o: { ...DEF } });
       if (!it.trim) { it.src = null; it.png = null; } await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; const cell = new Array(9).fill(0); for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - was[i]), Math.abs(now[i + 1] - was[i + 1]), Math.abs(now[i + 2] - was[i + 2])) > 22) { diff++; const p = i / 4; cell[Math.min(2, p / 240 / 107 | 0) * 3 + (p % 240 / 80 | 0)]++; }
@@ -283,7 +287,7 @@ async function again(it) {
     }
     for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(diff < 40 ? 'Aucun défaut repéré. S\'il en reste un, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
   } catch (e) { toast('Échec : ' + e.message, 5000); }
-  busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { vue.redraw(it.out); sync(); }
+  busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { mark(false); vue.redraw(it.out); sync(); }
 }
 function status(t, p) { $('#decStatus').hidden = !t; $('#decStatusText').textContent = t; $('#decBar').style.width = (p ? p * 100 : 0) + '%'; $('#decBar').parentNode.hidden = !p; }
 function draw() {
@@ -330,8 +334,10 @@ const results = async () => { const out = []; for (const i of items) if (i.done)
 
 // --- photo en grand et retouches
 let panel = 'erase', E = null, tool = null, act = null, raf = 0, wait = 0, touched = false;
+// un appui montre l'original, le suivant revient au résultat ; toute retouche ou changement de photo revient au résultat
+let orig = false; const mark = on => { orig = on; const b = $('#vOrig'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Voir le résultat' : 'Voir l\'original'; };
 const redo = () => { E.art = E.plain = null; };
-function later() { if (!raf) raf = requestAnimationFrame(async () => { raf = 0; const it = E; if (!it) return; await refresh(it); if (E === it) vue.redraw(it.out); clearTimeout(wait); wait = setTimeout(() => save(it), 900); }); }
+function later() { if (!raf) raf = requestAnimationFrame(async () => { raf = 0; const it = E; if (!it) return; await refresh(it); if (E === it) { mark(false); vue.redraw(it.out); } clearTimeout(wait); wait = setTimeout(() => save(it), 900); }); }
 const dirty = () => { E.hist.push(state(E)); if (E.hist.length > 40) E.hist.shift(); E.raw = false; sync(); };
 function back(st) { Object.assign(E, st, { o: { ...st.o }, strokes: st.strokes.slice() }); paintMask(E); redo(); sync(); later(); }
 function paintMask(it) {
@@ -356,7 +362,7 @@ const hand = {
   up() { act = null; sync(); },
   cancel() { if (act && act.on) back(E.hist.pop()); act = null; } // deuxième doigt posé : c'était un zoom
 };
-function edit(it) { vue.view({ edit: true, tool: hand, at: items.filter(i => i.done).indexOf(it), count: () => items.filter(i => i.done).length, get: i => picture(items.filter(i => i.done)[i]), onAt(i) { if (E) save(E); E = items.filter(i => i.done)[i]; tool = null; if (!$('#vTray').hidden) openTray(true); }, onClose() { const it = E; clearTimeout(wait); E = null; tool = null; if (it) save(it).then(trim); } }); }
+function edit(it) { vue.view({ edit: true, tool: hand, at: items.filter(i => i.done).indexOf(it), count: () => items.filter(i => i.done).length, get: i => picture(items.filter(i => i.done)[i]), onAt(i) { mark(false); if (E) save(E); E = items.filter(i => i.done)[i]; tool = null; if (!$('#vTray').hidden) openTray(true); }, onClose() { mark(false); const it = E; clearTimeout(wait); E = null; tool = null; if (it) save(it).then(trim); } }); }
 async function openTray(on) {
   const it = E; $('#vEdit').setAttribute('aria-expanded', String(on)); $('#vEdit span').textContent = on ? 'Terminer' : 'Retoucher'; tool = null; $('#vTray').hidden = !on; vue.fit(); if (!on) return;
   $('#vTray').classList.add('wait'); try { await ensure(it); } catch { toast('Photo illisible'); } $('#vTray').classList.remove('wait'); if (E === it) sync();
@@ -390,8 +396,7 @@ export function init({ toAd }) {
   $('#deUndo').onclick = () => { if (E.hist.length) back(E.hist.pop()); };
   $('#deRaw').onclick = () => { if (E.raw) return; dirty(); E.raw = true; sync(); later(); };
   $('#deAuto').onclick = () => { dirty(); auto(); };
-  const bf = $('#vOrig'), hold = async on => { const it = E; bf.classList.toggle('on', on); if (!it) return; if (on) await ensure(it); if (E === it && bf.classList.contains('on') === on) vue.redraw(on ? it.src : await picture(it)); };
-  bf.onpointerdown = () => hold(true); bf.onpointerup = bf.onpointerleave = bf.onpointercancel = () => { if (bf.classList.contains('on')) hold(false); }; bf.oncontextmenu = e => e.preventDefault();
+  $('#vOrig').onclick = async () => { const it = E, on = !orig; if (!it || $('#vStage').classList.contains('redo')) return; mark(on); try { if (on) await ensure(it); const img = on ? it.src : await picture(it); if (E === it && orig === on) vue.redraw(img); } catch { if (E === it) mark(false); toast('Photo illisible'); } };
   onShow('decor', () => { if (items.some(i => !i.done && !i.err)) run(); });
   scenes().then(restore);
 }

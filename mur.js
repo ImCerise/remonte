@@ -41,7 +41,11 @@ function find(src, a, b, tint, deep) {
     for (const r of todo) { const m = median(r.px, g.dl); if (median(r.px, g.dc) < .1 && m > -.6 && m < .45 && median(r.px, i => hi[i]) < .75) paint(r.px, 1); else rest.push(r); }
     if (rest.length === todo.length) break; todo = rest;
   }
-  let cover = 0; for (let i = 0; i < n; i++) cover += W[i]; cover /= n; if (cover < (tint ? .015 : .06)) return null;
+  let cover = 0; for (let i = 0; i < n; i++) cover += W[i]; cover /= n; if (cover < (tint ? .015 : .06)) {
+    // gros plan : un petit coin de mur suffit si la seconde analyse est nette et tombe d'accord avec lui
+    if (tint || cover < .008) return null; let out = 0, both = 0, bad = 0, vague = 0; for (let i = 0; i < n; i++) { const v = C[i]; if (v < .15) { out++; both += W[i]; } else if (v > .8) bad += W[i]; else vague++; }
+    if (vague > n * .03 || both < out * .7 || bad > cover * n * .05) return null;
+  }
   // on avance jusqu'au bord des objets : d'abord là où le grain est celui du mur, puis sur les derniers pixels
   const I1 = I.map(c => blur(c, w, h, 1)), L1 = lum(I1), grain = median(seeds[0].px, i => tx[i]) * 1.7 + .012;
   for (let t = 0; t < 4; t++) {
