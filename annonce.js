@@ -1,0 +1,112 @@
+/* global SYSTEM, STRICT, TPL_ONE, TPL_MULTI */
+import { $, $$, el, icon, toast, pick, go, toCanvas, sheet } from './lib.js';
+const DEFAULT = 'gemini-3.5-flash-lite', LS = localStorage;
+let photos = [], editing = null, working = false;
+export const apiKey = () => (LS.getItem('remonte_key') || '').trim();
+const model = () => (LS.getItem('remonte_model') || '').trim() || DEFAULT;
+
+// --- photos
+export const add = () => pick(true, load);
+export async function load(files) {
+  go('annonce');
+  for (const f of files) {
+    if (photos.length >= 8) { toast('8 photos maximum'); break; }
+    try { const url = (await toCanvas(f, 1280)).toDataURL('image/jpeg', .82); photos.push({ url, b64: url.split(',')[1] }); }
+    catch { toast('Image illisible'); }
+  }
+  draw();
+}
+function draw() {
+  $('#adEmpty').hidden = photos.length > 0; $('#adFull').hidden = !photos.length;
+  const s = $('#adStrip'); s.textContent = '';
+  photos.forEach((p, i) => s.append(el('div', { class: 'pic' }, el('img', { src: p.url, alt: '' }),
+    el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => { photos.splice(i, 1); draw(); } }, icon('x')))));
+  s.append(el('button', { class: 'more', 'aria-label': 'Ajouter des photos', onclick: add }, icon('plus')));
+}
+function reset() {
+  photos = []; ['#info', '#title', '#body'].forEach(i => { $(i).value = ''; });
+  $('#adErr').hidden = true; $('#adOut').hidden = true; $('#adGo').hidden = false; $$('#adFull details').forEach(d => { d.open = false; }); draw(); scrollTo(0, 0);
+}
+
+// --- modèles de description
+const tpls = () => { try { return JSON.parse(LS.getItem('remonte_tpls') || '[]'); } catch { return []; } };
+const saveTpls = a => LS.setItem('remonte_tpls', JSON.stringify(a));
+const picked = () => { const v = LS.getItem('remonte_tpl_sel') || 'none', a = tpls(); return v === 'all' && a.length > 1 || a.some(t => t.id === v) ? v : 'none'; };
+function drawTpl() {
+  const a = tpls(), cur = picked(), box = $('#tpls'); box.textContent = '';
+  const chip = (v, t) => box.append(el('button', { class: 'chip', 'aria-pressed': String(v === cur), onclick: () => { LS.setItem('remonte_tpl_sel', v); drawTpl(); } }, t));
+  chip('none', 'Style libre'); a.forEach(t => chip(t.id, t.name)); if (a.length > 1) chip('all', 'Auto');
+  box.append(el('button', { class: 'chip plus', onclick: () => openTpl(null) }, icon('plus'), 'Nouveau'));
+  const own = a.find(t => t.id === cur); $('#tplEdit').hidden = !own;
+}
+function openTpl(id) {
+  const t = tpls().find(t => t.id === id); editing = t ? id : null;
+  $('#tplName').value = t ? t.name : ''; $('#tplText').value = t ? t.text : ''; $('#tplDel').hidden = !t; sheet('#tplSheet', true);
+}
+function tplBlock() {
+  const v = picked(), a = tpls(), use = v === 'all' ? a : a.filter(t => t.id === v); if (!use.length) return '';
+  return '\n\nMODÈLE' + (use.length > 1 ? 'S' : '') + ' DE LA VENDEUSE :\n' + use.map(t => '--- ' + t.name + ' ---\n' + t.text).join('\n\n') + '\n--- fin du modèle ---\n' + (use.length > 1 ? TPL_MULTI : TPL_ONE);
+}
+
+// --- rédaction
+const PRICE = "\n\nPRIX : propose en plus une fourchette de prix de vente Vinted en euros (prix minimum, prix maximum, prix conseillé) et une raison courte, à partir du type d'article, de la marque si connue, de l'état visible et des prix fournis. Tu n'as pas accès aux prix actuels du marché : reste prudent, ne présente jamais un chiffre comme venant d'une source, et si les infos sont insuffisantes donne une fourchette large en le disant dans la raison. Ne mets pas le prix dans la description.";
+async function write() {
+  if (working) return;
+  if (!apiKey()) { $('#key').value = ''; sheet('#settings', true); toast('Ajoute ta clé Gemini pour écrire l\'annonce'); return; }
+  working = true; $('#adErr').hidden = true; $$('.write').forEach(b => { b.disabled = true; b.classList.add('busy'); });
+  try {
+    const tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
+    const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
+    parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${$('#info').value.trim() || 'aucune'}\nUn défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + (price ? PRICE : '') + tpl });
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model()) + ':generateContent', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: tpl ? STRICT : SYSTEM }] }, contents: [{ role: 'user', parts }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: tpl ? .2 : .7,
+          responseSchema: { type: 'OBJECT', properties: { ...(price ? { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } } } : {}), titre: S, description: S, defauts: A, a_verifier: A }, required: ['titre', 'description', 'defauts', 'a_verifier'] } }
+      })
+    });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error && j.error.message || 'Erreur ' + r.status);
+    const c = j.candidates && j.candidates[0];
+    if (!c || !c.content) throw new Error('Google a bloqué la réponse (' + (c && c.finishReason || j.promptFeedback && j.promptFeedback.blockReason || 'inconnu') + '). Essaie d\'autres photos.');
+    if (c.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée. Réessaie avec moins de photos.');
+    show(parse(c.content.parts.map(p => p.text || '').join('')), price);
+  } catch (e) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; }
+  working = false; $$('.write').forEach(b => { b.disabled = false; b.classList.remove('busy'); });
+}
+function parse(txt) {
+  const m = txt.match(/\{[\s\S]*\}/); if (!m) throw new Error('Réponse illisible. Réessaie.');
+  try { return JSON.parse(m[0]); } catch {}
+  let out = '', str = false, esc = false; // retours à la ligne bruts dans les textes
+  for (const ch of m[0]) {
+    if (!str) { out += ch; if (ch === '"') str = true; continue; }
+    if (esc) { out += ch; esc = false; } else if (ch === '\\') { out += ch; esc = true; } else if (ch === '"') { out += ch; str = false; }
+    else out += ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\t' ? '\\t' : ch;
+  }
+  try { return JSON.parse(out); } catch { throw new Error('Réponse mal formée. Réessaie.'); }
+}
+function show(o, price) {
+  $('#title').value = o.titre || ''; $('#body').value = o.description || ''; $('#adOut').hidden = false; $('#adGo').hidden = true; grow();
+  const p = price && o.prix; $('#price').hidden = !(p && (p.conseille || p.min || p.max));
+  if (p) { $('#priceMain').textContent = (p.conseille || p.max || p.min) + ' €'; $('#priceRange').textContent = p.min && p.max ? `entre ${p.min} et ${p.max} €` : ''; $('#priceWhy').textContent = (p.raison || '') + ' Estimation sans accès aux prix réels : compare sur Vinted.'; }
+  const list = (id, a) => { $(id).hidden = !(a && a.length); $(id + ' ul').replaceChildren(...(a || []).map(t => el('li', {}, t))); $(id + ' b').textContent = (a || []).length; };
+  list('#flawList', o.defauts); list('#checkList', o.a_verifier);
+  $('#adOut').scrollIntoView({ behavior: 'smooth' });
+}
+const grow = () => { const b = $('#body'); b.style.height = 'auto'; b.style.height = b.scrollHeight + 4 + 'px'; };
+
+export function init() {
+  $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = reset; $$('.write').forEach(b => { b.onclick = write; }); $('#body').oninput = grow;
+  $$('[data-copy]').forEach(b => { b.onclick = async () => { const f = $(b.dataset.copy); try { await navigator.clipboard.writeText(f.value); toast('Copié'); } catch { f.focus(); f.select(); toast('Texte sélectionné : touche Copier'); } }; });
+  $('#tplEdit').onclick = () => openTpl(picked());
+  $('#tplSave').onclick = () => {
+    const name = $('#tplName').value.trim(), text = $('#tplText').value.trim(); if (!name || !text) { toast('Il faut un nom et un texte'); return; }
+    const a = tpls(), t = a.find(t => t.id === editing), id = editing || Date.now().toString(36); t ? Object.assign(t, { name, text }) : a.push({ id, name, text });
+    saveTpls(a); LS.setItem('remonte_tpl_sel', id); sheet('#tplSheet', false); drawTpl(); toast('Modèle enregistré');
+  };
+  $('#tplDel').onclick = () => { if (!confirm('Supprimer ce modèle ?')) return; saveTpls(tpls().filter(t => t.id !== editing)); LS.setItem('remonte_tpl_sel', 'none'); sheet('#tplSheet', false); drawTpl(); toast('Modèle supprimé'); };
+  $('#key').value = apiKey(); $('#model').value = model();
+  $('#setSave').onclick = () => { LS.setItem('remonte_key', $('#key').value.trim()); LS.setItem('remonte_model', $('#model').value.trim() || DEFAULT); sheet('#settings', false); toast('Réglages enregistrés'); };
+  drawTpl();
+}
+export const openSettings = () => { $('#key').value = apiKey(); $('#model').value = model(); sheet('#settings', true); };
