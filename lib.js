@@ -96,6 +96,22 @@ export async function saveSeries(blobs, from, srcs) {
     const old = (await index.all()).find(s => s.id === id), rec = { id, date: old ? old.date : Date.now(), blobs, srcs }; await series.put(rec); await card(rec, old && old.name); return true;
   } catch { toast('Plus de place sur le téléphone : supprime une série', 5000); return false; }
 }
+export async function createSeries(blobs) { const rec = { id: Date.now(), date: Date.now(), blobs }; await series.put(rec); await card(rec); return rec.id; }
+// « Enregistrer » mettra à jour cette série ; un autre onglet qui y était relié en refera une à part
+export const linkSeries = (from, id) => { for (const t of ['crop', 'decor']) if (localStorage.getItem('remonte_serie_' + t) === String(id)) newSeries(t); localStorage.setItem('remonte_serie_' + from, id); };
+// Un transfert remplace le contenu de l'onglet : on retient d'où viennent les photos et leur état, pour savoir si quelque chose serait perdu
+export const mark = (tab, sigs, origin) => localStorage.setItem('remonte_origine_' + tab, JSON.stringify({ sigs, origin }));
+export async function safe(tab, sigs, from) {
+  let m; try { m = JSON.parse(localStorage.getItem('remonte_origine_' + tab)); } catch { /* rien */ }
+  if (!m || !m.origin || !sigs.every(s => m.sigs.includes(s))) return false;
+  return m.origin === from || (await series.keys()).some(id => 'serie' + id === m.origin);
+}
+// garde à part un travail qui n'est dans aucune série ; faux si on renonce au transfert
+export async function rescue(blobs, srcs) {
+  try { const id = Date.now(), rec = { id, date: id, blobs, srcs }; await series.put(rec); await card(rec); toast('Les photos d\'avant sont gardées dans Séries', 4500); return true; }
+  catch { return confirm('Plus de place pour garder les photos déjà dans cet onglet. Les remplacer quand même ?'); }
+}
+export const seriesOf = from => 'serie' + localStorage.getItem('remonte_serie_' + from);
 export const newSeries = from => localStorage.removeItem('remonte_serie_' + from);
 // Travail en cours, gardé sur le téléphone jusqu'à ce qu'on le retire
 const desk = store('remonte_travail', 't'); let full = false;

@@ -1,4 +1,4 @@
-import { $, el, icon, toast, share, stamp, saveSeries, newSeries, keep, drop, kept, copyOf, pick, go, canvas, toBlob } from './lib.js';
+import { $, el, icon, toast, share, stamp, saveSeries, newSeries, linkSeries, seriesOf, mark, safe, rescue, keep, drop, kept, copyOf, pick, go, canvas, toBlob } from './lib.js';
 import { detectViewerRect } from './crop.js';
 let items = [], n = 0;
 const detect = it => {
@@ -15,16 +15,25 @@ async function restore() {
   for (const r of await kept('crop')) try { const bmp = await createImageBitmap(r.f); n = Math.max(n, r.ord); items.push({ id: r.ord, f: r.f, bmp, w: bmp.width, h: bmp.height, rect: r.rect, check: r.check }); } catch { drop(r.id); }
   items.sort((a, b) => a.id - b.id); draw();
 }
-export const add = () => pick(true, load);
-export async function load(files) {
-  go('crop');
+export const add = () => pick(true, f => load(f));
+const sigs = () => items.map(i => i.id + ':' + Object.values(i.rect));
+let turn = 0;
+// from : les photos arrivent d'une série et remplacent celles de l'onglet
+export async function load(files, from, link) {
+  const me = from ? ++turn : turn; go('crop');
+  if (from) {
+    if (items.length && !await safe('crop', sigs(), from) && !await rescue(await Promise.all(items.map(render)))) return;
+    if (me !== turn) return; const old = items; items = []; old.forEach(i => { drop('crop' + i.id); i.bmp.close && i.bmp.close(); }); newSeries('crop'); if (link) linkSeries('crop', link); draw();
+  }
   for (const f of files) {
+    if (me !== turn) return;
     try {
       const bmp = await createImageBitmap(f), it = { id: n = Math.max(n + 1, Date.now()), bmp, w: bmp.width, h: bmp.height };
-      const r = detect(it); it.rect = r || { x: 0, y: 0, w: it.w, h: it.h }; it.check = !r;
+      const r = detect(it); it.rect = r || { x: 0, y: 0, w: it.w, h: it.h }; it.check = !r && !from; if (me !== turn) return;
       items.push(it); draw(); copyOf(f).then(b => { it.f = b; if (items.includes(it)) save(it); });
-    } catch { toast('Image illisible : ' + f.name); }
+    } catch { toast('Image illisible'); }
   }
+  if (from) mark('crop', sigs(), from);
 }
 function draw() {
   $('#cropEmpty').hidden = items.length > 0; $('#cropFull').hidden = !items.length;
@@ -42,14 +51,14 @@ function draw() {
 const todo = () => items.filter(i => i.check);
 const next = () => { const t = todo()[0]; t ? edit(t) : close(); };
 // rien ne part tant qu'une capture n'est pas cadrée
-const ready = f => async () => { if (todo().length) { next(); toast('Cadre d\'abord cette photo'); return; } await f(await Promise.all(items.map(render))); };
+const ready = (f, tab) => async () => { if (todo().length) { next(); toast('Cadre d\'abord cette photo'); return; } if (tab) { go(tab); toast('Transfert des photos'); } await f(await Promise.all(items.map(render))); };
 export function init({ toDecor, toAd }) {
   $('#cropAdd').onclick = $('#cropMore').onclick = add;
   $('#cropClear').onclick = () => { if (!confirm('Retirer toutes ces photos ? Tes séries enregistrées restent.')) return; items.forEach(i => drop('crop' + i.id)); items = []; newSeries('crop'); draw(); };
   $('#cropFrame').onclick = next;
-  $('#cropSave').onclick = ready(async b => { const s = saveSeries(b, 'crop'); await share(b, 'remonte_' + stamp()); if (await s) toast('Gardé dans Séries'); });
-  $('#cropDecor').onclick = ready(toDecor);
-  $('#cropAd').onclick = ready(toAd);
+  $('#cropSave').onclick = ready(async b => { const s = saveSeries(b, 'crop'); await share(b, 'remonte_' + stamp()); if (await s) { mark('crop', sigs(), seriesOf('crop')); toast('Gardé dans Séries'); } });
+  $('#cropDecor').onclick = ready(b => toDecor(b, 'crop' + items.map(i => i.id)), 'decor');
+  $('#cropAd').onclick = ready(b => toAd(b, 'crop'), 'annonce');
   $('#edCancel').onclick = close;
   $('#edDrop').onclick = () => { const w = E.it.check; remove(E.it); w ? next() : close(); };
   $('#edAuto').onclick = () => { const r = detect(E.it); r ? (E.r = r, paint()) : toast('Aucun cadre trouvé sur cette image'); };

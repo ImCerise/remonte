@@ -1,4 +1,4 @@
-import { $, $$, el, icon, toast, share, stamp, saveSeries, newSeries, keep, drop, kept, copyOf, onShow, pick, go, store, canvas, toCanvas, toBlob } from './lib.js';
+import { $, $$, el, icon, toast, share, stamp, saveSeries, newSeries, linkSeries, seriesOf, mark as note, safe, rescue, keep, drop, kept, copyOf, onShow, pick, go, store, canvas, toCanvas, toBlob } from './lib.js';
 import * as vue from './vue.js';
 import { fuse } from './fusion.js';
 import { wall } from './mur.js';
@@ -257,9 +257,21 @@ async function restore() {
 }
 
 // --- écran
-export const add = () => pick(true, load);
-export async function load(files) {
-  go('decor'); for (const f of files) { const it = { id: n = Math.max(n + 1, Date.now()), f, o: { ...DEF }, strokes: [], hist: [] }; items.push(it); copyOf(f).then(b => { it.f = b; if (!it.done) save(it); }); } draw(); return run();
+export const add = () => pick(true, f => load(f));
+// ce que la personne a changé sur chaque photo : sert à savoir si le travail est déjà dans une série
+const sigs = () => items.map(i => [i.id, i.how || 0, +!!i.raw, +!!i.hand, +!!i.touch, i.strokes.length, i.o.light, i.o.shadow, i.touch ? [i.mode, i.o.dx, i.o.dy, i.o.size] : '', i.hand ? i.o.warm : '', scene].join());
+let taking = false;
+// from : les photos arrivent d'un autre onglet et remplacent celles-ci ; link : série à mettre à jour par « Enregistrer »
+export async function load(files, from, link) {
+  if (from) {
+    if (taking || moving) return toast('Encore un instant, les photos se terminent');
+    taking = true; if (!from.startsWith('crop')) go('decor'); // depuis Recadrer, l'onglet est déjà ouvert
+    try {
+      if (items.length && !await safe('decor', sigs(), from)) { const list = items.slice(), b = []; for (const i of list) b.push(i.done ? i.jpg || await toBlob(i.out) : i.f); if (!await rescue(b, list.map(i => i.f))) return; }
+      items.forEach(i => drop('decor' + i.id)); items = []; hot = []; newSeries('decor'); if (link) linkSeries('decor', link);
+    } finally { taking = false; }
+  }
+  if (!from) go('decor'); for (const f of files) { const it = { id: n = Math.max(n + 1, Date.now()), f, o: { ...DEF }, strokes: [], hist: [] }; items.push(it); copyOf(f).then(b => { it.f = b; if (!it.done) save(it); }); } if (from) note('decor', sigs(), from); draw(); return run();
 }
 async function run() {
   if (busy) return; busy = true;
@@ -383,8 +395,8 @@ function auto() { E.raw = false; E.hand = false; E.strokes = []; E.touch = false
 export function init({ toAd }) {
   $('#decAdd').onclick = $('#decMore').onclick = add;
   $('#decClear').onclick = () => { if (!confirm('Retirer toutes ces photos ? Tes séries enregistrées restent.')) return; items.forEach(i => drop('decor' + i.id)); items = []; hot = []; newSeries('decor'); draw(); };
-  $('#decSave').onclick = async () => { if (early()) return; const b = await results(), s = saveSeries(b, 'decor', items.filter(i => i.done).map(i => i.f)); await share(b, 'decor_' + stamp()); if (await s) toast('Gardé dans Séries'); };
-  $('#decAd').onclick = async () => { if (!early()) toAd(await results()); };
+  $('#decSave').onclick = async () => { if (early()) return; const b = await results(), s = saveSeries(b, 'decor', items.filter(i => i.done).map(i => i.f)); await share(b, 'decor_' + stamp()); if (await s) { note('decor', sigs(), seriesOf('decor')); toast('Gardé dans Séries'); } };
+  $('#decAd').onclick = async () => { if (!early()) toAd(await results(), true); };
   $('#sceneDel').onclick = async () => { const c = customs.find(c => c.url === scene); if (c && confirm('Supprimer ce décor ?')) { await mine.del(c.id); await choose('auto'); await scenes(); } };
   $('#vAgain').onclick = () => E && again(E);
   $$('#deTabs button').forEach(t => { t.onclick = () => { panel = t.dataset.tab; tool = null; sync(); }; });

@@ -6,12 +6,19 @@ export const apiKey = () => (LS.getItem('remonte_key') || '').trim();
 const model = () => (LS.getItem('remonte_model') || '').trim() || DEFAULT;
 
 // --- photos
-export const add = () => pick(true, load);
-export async function load(files) {
-  go('annonce');
+export const add = () => pick(true, f => load(f));
+let turn = 0;
+// swap : une série arrive, elle remplace les photos et l'annonce en cours
+export async function load(files, swap) {
+  if (swap) {
+    if (working) return toast('Encore un instant, l\'annonce s\'écrit');
+    if (photos.length && (last || $('#info').value.trim()) && !confirm('Une annonce est déjà en cours. La remplacer par cette série ?')) return;
+    turn++; reset();
+  }
+  const me = turn; if (swap !== 'crop') go('annonce');
   for (const f of files) {
     if (photos.length >= 8) { toast('8 photos maximum'); break; }
-    try { const url = (await toCanvas(f, 1280)).toDataURL('image/jpeg', .82); photos.push({ url, b64: url.split(',')[1] }); }
+    try { const url = (await toCanvas(f, 1280)).toDataURL('image/jpeg', .82); if (me !== turn) return; photos.push({ url, b64: url.split(',')[1] }); }
     catch { toast('Image illisible'); }
   }
   draw(); save();
