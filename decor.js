@@ -1,7 +1,10 @@
-import { $, $$, el, icon, toast, share, stamp, saveSeries, newSeries, linkSeries, seriesOf, mark as note, safe, rescue, keep, drop, kept, copyOf, onShow, pick, go, store, canvas, toCanvas, toBlob } from './lib.js';
+import { $, $$, el, icon, toast, share, stamp, saveSeries, newSeries, linkSeries, seriesOf, mark as note, safe, rescue, keep, drop, kept, copyOf, onShow, pick, go, store, canvas, toCanvas, toBlob, sheet } from './lib.js';
 import * as vue from './vue.js';
 import { fuse } from './fusion.js';
 import { wall } from './mur.js';
+import { call, imageOf } from './gemini.js';
+import { chat } from './chat.js';
+import { recipe, paint } from './atelier.js';
 // L'article est découpé puis posé sur le décor : ses pixels viennent toujours de la photo d'origine.
 const N = 1024, mine = store('remonte_decors', 'd');
 const DEF = { size: 1, dx: 0, dy: 0, light: 0, warm: 25, shadow: 60 };
@@ -80,10 +83,12 @@ async function cut(src, nets, how) {
     if (y < 6) bT++; if (y > N - 7) bB++;
   }
   if (area < N * N * .01) throw new Error('Article non trouvé sur la photo');
+  // côté où l'on voit le plus de mur : gros plan du côté gauche ou du côté droit de l'article
+  let free = 0, tilt = 0; for (let y = 0; y < N; y += 4) for (let x = 0; x < N; x += 4) if (a[y * N + x] < 128 || (lb && lb[(y * N + x) * 4 + 3] > 60)) { free++; tilt += x < N / 2 ? -1 : 1; } tilt /= free || 1;
   // haut de l'article au centre (crochet du cintre)
   let hx = 0, hc = 0; for (let y = top; y < Math.min(N, top + 12); y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128 && !crumb[(y >> 2) * 256 + (x >> 2)] && !(lb && lb[(y * N + x) * 4 + 3] > 60)) { hx += x; hc++; }
   const full = canvas(src.width, src.height), fx = full.getContext('2d'); fx.imageSmoothingQuality = 'high'; fx.drawImage(gray(a), 0, 0, full.width, full.height);
-  return { nets: nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur || lone, limb: mur && mur.limb && flat(mur.limb, mur), box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12 };
+  return { nets: nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur || lone, limb: mur && mur.limb && flat(mur.limb, mur), front: mur && mur.front ? flat(mur.front, mur) : null, box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12, side: tilt < -.22 ? 'gauche' : tilt > .22 ? 'droite' : '' };
 }
 function specks(a) {
   const S = 256, on = new Uint8Array(S * S), id = new Int32Array(S * S), out = new Uint8Array(S * S), q = new Int32Array(S * S), size = [0]; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128) on[(y >> 2) * S + (x >> 2)] = 1;
@@ -118,9 +123,11 @@ function clean(a) {
 }
 
 // --- composition
-// une seule branche à l'image : celle du décor ne sert que si la photo n'en montre pas ; jamais derrière un gros plan
+// décor principal : le mur de la vendeuse
+// en Auto, un gros plan montre le même mur de plus près : sa partie gauche, sa partie droite avec l'angle, ou le milieu quand l'article est centré
 const loose = it => it.o.size !== 1 || it.o.dx !== 0 || it.o.dy !== 0; // article déplacé : sa branche ne le suit pas
-const sceneOf = it => scene !== 'auto' && scene !== 'decor-branche.jpg' ? scene : it.close ? 'decor-gros.jpg' : it.hung && !(it.limb && loose(it)) ? 'decor-mur.jpg' : 'decor-branche.jpg';
+const WALL = 'decor-mur.jpg', TREE = 'decor-branche.jpg', wide = it => scene === 'auto' || scene === 'photo' || (scene === TREE && (it.close || (it.hung && !(it.limb && loose(it))))), // la branche du décor ne s'ajoute jamais à celle de la photo
+  sceneOf = it => !wide(it) ? scene : it.close && it.side ? `decor-${it.side}.jpg` : WALL;
 // pas de mur uni derrière l'article (fourrure, main, étiquette) : en mode Auto on garde le fond et on embellit
 const bare = it => scene === 'photo' || (scene === 'auto' && it.mask && !it.flat);
 function place(it, mode) {
@@ -159,7 +166,7 @@ function develop(it) {
   }
   x.putImageData(d, 0, 0); return c;
 }
-// bois du décor : teinte moyenne pour chaque clarté (30, 50 … 210), relevée sur decor-branche.jpg
+// bois du décor : teinte moyenne pour chaque clarté (30, 50 … 210), relevée sur la branche des photos
 const WOOD = [[1.62, .8, .4], [1.591, .806, .428], [1.42, .876, .519], [1.326, .908, .605], [1.274, .925, .657], [1.239, .936, .694], [1.211, .944, .727], [1.193, .948, .749], [1.174, .954, .774], [1.147, .961, .809]];
 // la branche grise de la photo prend le brun de celle du décor : sa forme, ses veines et le crochet ne bougent pas
 function wood(c, limb) {
@@ -169,13 +176,19 @@ function wood(c, limb) {
   for (let i = 0; i < p.length; i += 28) if (a[i + 3] > 200) { const l = lum(i); n++; s += l; q += l * l; } if (!n) return;
   const avg = s / n, k = Math.min(1.25, Math.max(.7, 29 / Math.sqrt(q / n - avg * avg + 1)));
   for (let i = 0; i < p.length; i += 4) {
-    const t = a[i + 3] / 255; if (!t) continue; const l = lum(i); let v = 137 + (l - avg) * k; if (v > 178) v = 178 + (v - 178) * .45; if (v < 22) v = Math.max(6, l * .9);
+    const t = a[i + 3] / 255; if (!t) continue; const l = lum(i); let v = 137 + (l - avg) * k; if (v > 190) v = 190 + (v - 190) * .7; if (v < 22) v = Math.max(6, l * .9);
     const f = Math.min(8.999, Math.max(0, (v - 30) / 20)), j = f | 0, e = f - j; for (let c = 0; c < 3; c++) { const g = WOOD[j][c] * (1 - e) + WOOD[j + 1][c] * e; p[i + c] += (Math.min(255, v * (g * .8 + .2 * p[i + c] / (l + 1))) - p[i + c]) * t; }
   }
   x.putImageData(d, 0, 0);
 }
+// ombre du crochet sur le bois : décalée du côté opposé à la lumière, jamais sur le mur ni sur le fil
+function cast(c, limb, front) {
+  const W = c.width, H = c.height, k = W / 1100, m = canvas(W, H), x = m.getContext('2d'), put = (dx, dy, a) => { x.globalAlpha = a; x.drawImage(front, dx * k, dy * k, W, H); };
+  for (const [d, a] of [[2.5, .3], [4, .3], [5.5, .22], [7, .14]]) put(d, d * .8, a); x.globalAlpha = 1; x.globalCompositeOperation = 'source-in'; x.fillStyle = 'rgb(48,28,16)'; x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'destination-in'; x.drawImage(limb, 0, 0, W, H); const y = c.getContext('2d'); y.save(); y.globalAlpha = .55; y.drawImage(m, 0, 0); y.restore();
+}
 function article(it) {
-  const c = develop(it), x = c.getContext('2d'); if (it.limb) wood(c, it.limb);
+  const c = develop(it), x = c.getContext('2d'); if (it.limb) { wood(c, it.limb); if (it.front) cast(c, it.limb, it.front); }
   x.globalCompositeOperation = 'destination-in'; x.drawImage(it.mask, 0, 0);
   if (it.limb && loose(it)) { x.globalCompositeOperation = 'destination-out'; x.imageSmoothingQuality = 'high'; x.drawImage(it.limb, 0, 0, c.width, c.height); }
   it.cutOff = loose(it); return c;
@@ -205,10 +218,10 @@ async function compose(it) {
   if (it.raw) return it.src;
   if (bare(it)) { if (!it.plain) { it.plain = develop({ src: it.src, o: { ...it.o, warm: it.hand ? it.o.warm - DEF.warm : 0 }, tone: it.tone }); if (it.limb) wood(it.plain, it.limb); } return it.plain; }
   const W = it.src.width, H = it.src.height, bg = await image(sceneOf(it)), c = canvas(W, H), x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
-  const k = Math.max(W / bg.naturalWidth, H / bg.naturalHeight), bw = bg.naturalWidth * k, bh = bg.naturalHeight * k;
-  x.drawImage(bg, (W - bw) / 2, sceneOf(it) === 'decor-branche.jpg' ? 0 : H - bh, bw, bh); // cadré par le bas pour garder le sol, sauf avec la branche
+  const z = wide(it) && it.close && !it.side ? .76 : 1, iw = bg.naturalWidth * z, ih = bg.naturalHeight * z, k = Math.max(W / iw, H / ih), cw = W / k, ch = H / k;
+  x.drawImage(bg, (iw - cw) / 2, sceneOf(it) === TREE ? 0 : ih - ch, cw, ch, 0, 0, W, H); // cadré par le bas pour garder le sol, sauf avec la branche
   if (!it.art || (it.limb && it.cutOff !== loose(it))) it.art = article(it);
-  const o = it.o, w = W * o.size, h = H * o.size, px = W * (.5 + o.dx) - w / 2, py = H * (.5 + o.dy) - h / 2, s = sun(bg), side = s.x <= 0 ? 1 : -1, far = side * (.35 + .65 * Math.abs(s.x));
+  const o = it.o, w = W * o.size, h = H * o.size, px = W * (.5 + o.dx) - w / 2, py = H * (.5 + o.dy) - h / 2, s = sun(wide(it) ? await image(WALL) : bg), side = s.x <= 0 ? 1 : -1, far = side * (.35 + .65 * Math.abs(s.x));
   if (o.shadow) {
     const f = o.shadow / 60, real = it.calm || 0; // vraie ombre de la photo d'abord, ombre calculée en complément
     if (it.shade) { const t = canvas(it.shade.width, it.shade.height), y = t.getContext('2d'); y.drawImage(it.shade, 0, 0); if (o.size !== 1 || o.dx || o.dy) { y.globalCompositeOperation = 'destination-in'; const u = y.createLinearGradient(0, it.box.t * t.height, 0, (it.box.t + .1) * t.height); u.addColorStop(0, 'rgba(0,0,0,0)'); u.addColorStop(1, '#000'); y.fillStyle = u; y.fillRect(0, 0, t.width, t.height); for (const v of [y.createLinearGradient(0, 0, t.width, 0), y.createLinearGradient(0, 0, 0, t.height)]) { v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(.08, '#000'); v.addColorStop(.92, '#000'); v.addColorStop(1, 'rgba(0,0,0,0)'); y.fillStyle = v; y.fillRect(0, 0, t.width, t.height); } }
@@ -250,11 +263,11 @@ async function ensure(it) {
     paintMask(it);
   }
 }
-async function trim() { for (const it of hot.slice(HOT)) if (it.done && !vue.opened()) { await save(it); it.src = it.mask = it.base = it.fg = it.shade = it.limb = it.art = it.plain = it.out = null; } hot = hot.slice(0, HOT); }
+async function trim() { for (const it of hot.slice(HOT)) if (it.done && !vue.opened()) { await save(it); it.src = it.mask = it.base = it.fg = it.shade = it.limb = it.front = it.art = it.plain = it.out = null; } hot = hot.slice(0, HOT); }
 const state = it => ({ o: { ...it.o }, mode: it.mode, raw: !!it.raw, hand: !!it.hand, touch: !!it.touch, strokes: it.strokes.slice() });
 async function save(it) {
   if (!items.includes(it)) return; if (it.done && !it.jpg && it.out) it.jpg = await toBlob(it.out);
-  if (items.includes(it)) await keep({ id: 'decor' + it.id, kind: 'decor', ord: it.id, f: it.f, png: it.png, jpg: it.done ? it.jpg : null, st: state(it), info: { how: it.how, trim: it.trim, col: it.col, close: it.close, hung: it.hung, flat: it.flat, box: it.box } });
+  if (items.includes(it)) await keep({ id: 'decor' + it.id, kind: 'decor', ord: it.id, f: it.f, png: it.png, jpg: it.done ? it.jpg : null, st: state(it), info: { how: it.how, trim: it.trim, col: it.col, close: it.close, hung: it.hung, flat: it.flat, box: it.box, side: it.side } });
 }
 const picture = async it => it.out || toCanvas(it.jpg, 1600);
 async function restore() {
@@ -274,7 +287,7 @@ export async function load(files, from, link) {
     taking = true; if (!from.startsWith('crop')) go('decor'); // depuis Recadrer, l'onglet est déjà ouvert
     try {
       if (items.length && !await safe('decor', sigs(), from)) { const list = items.slice(), b = []; for (const i of list) b.push(i.done ? i.jpg || await toBlob(i.out) : i.f); if (!await rescue(b, list.map(i => i.f))) return; }
-      items.forEach(i => drop('decor' + i.id)); items = []; hot = []; newSeries('decor'); if (link) linkSeries('decor', link);
+      items.forEach(i => drop('decor' + i.id)); items = []; hot = []; talk.clear(); newSeries('decor'); if (link) linkSeries('decor', link);
     } finally { taking = false; }
   }
   if (!from) go('decor'); for (const f of files) { const it = { id: n = Math.max(n + 1, Date.now()), f, o: { ...DEF }, strokes: [], hist: [] }; items.push(it); copyOf(f).then(b => { it.f = b; if (!it.done) save(it); }); } if (from) note('decor', sigs(), from); draw(); return run();
@@ -292,19 +305,19 @@ async function run() {
 }
 // Régénérer une seule photo : chaque appui essaie une autre façon de reconnaître le mur, puis revient à la première
 const WAYS = ['Version de départ', 'Contours repris plus strictement', 'Article détouré'];
-async function again(it) {
-  if (scene === 'photo') return toast('Mode Embellir : le fond d\'origine est gardé. Pour le changer, touche Auto en haut de la page Décor', 6000);
-  if (moving || busy) return toast('Encore un instant, les photos se terminent');
-  if ((it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
+async function again(it, quiet) {
+  if (scene === 'photo') return quiet ? 0 : toast('Mode Embellir : le fond d\'origine est gardé. Pour le changer, touche Auto en haut de la page Décor', 6000);
+  if (moving || busy) return quiet ? 0 : toast('Encore un instant, les photos se terminent');
+  if (!quiet && (it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
   busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
   try {
     await ensure(it); const shot = c => { const t = canvas(240, 320), x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 240, 320); return x.getImageData(0, 0, 240, 320).data; }, old = it.out || await picture(it), was = shot(old); let diff = 0, spot = ''; if (E === it && orig) { mark(false); vue.redraw(old); }
     for (let k = 0; k < 3 && diff < 40; k++) { // on saute les essais qui donnent la même image
-      it.how = ((it.how || 0) + 1) % 3; Object.assign(it, { mask: null, base: null, art: null, plain: null, limb: null, mode: null, strokes: [], hist: [], raw: false, hand: false, touch: false, o: { ...DEF } });
+      it.how = ((it.how || 0) + 1) % 3; Object.assign(it, { mask: null, base: null, art: null, plain: null, limb: null, front: null, mode: null, strokes: [], hist: [], raw: false, hand: false, touch: false, o: { ...DEF } });
       if (!it.trim) { it.src = null; it.png = null; } await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; const cell = new Array(9).fill(0); for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - was[i]), Math.abs(now[i + 1] - was[i + 1]), Math.abs(now[i + 2] - was[i + 2])) > 22) { diff++; const p = i / 4; cell[Math.min(2, p / 240 / 107 | 0) * 3 + (p % 240 / 80 | 0)]++; }
       spot = ['en haut à gauche', 'en haut au milieu', 'en haut à droite', 'à gauche', 'au centre', 'à droite', 'en bas à gauche', 'en bas au milieu', 'en bas à droite'][cell.indexOf(Math.max(...cell))]; // où l'image a le plus changé
     }
-    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Je ne trouve rien d\'autre à corriger. S\'il reste un défaut, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
+    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); if (!quiet) toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Je ne trouve rien d\'autre à corriger. S\'il reste un défaut, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
   } catch (e) { toast('Échec : ' + e.message, 5000); }
   busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { mark(false); vue.redraw(it.out); sync(); }
 }
@@ -321,19 +334,108 @@ function draw() {
       it.err ? el('span', { class: 'flag' }, 'Réessayer') : it.done ? el('button', { class: 'again', 'aria-label': 'Régénérer cette photo', onclick: () => again(it) }, icon('redo')) : null));
     if (it.err && !it.told) { it.told = true; toast('Échec : ' + it.err, 5000); }
   }
+  $('#decChat').hidden = !items.some(i => i.done);
   $$('#decFull .bar button').forEach(b => { b.disabled = b.id !== 'decMore' && !items.some(i => i.done); });
 }
+const BASE = [[WALL, 'Mur'], [TREE, 'Branche'], ['decor-gros.jpg', 'Gros plan']];
+const links = {}; // adresse stable de chaque décor ajouté tant que son image ne change pas
+const gone = () => { try { return JSON.parse(localStorage.getItem('remonte_scenes_off')) || []; } catch { return []; } };
+const label = (c, i) => c.name || 'Décor ' + (i + 1);
 async function scenes() {
-  const first = !customs.length; customs = await mine.all().catch(() => []); customs.forEach(c => { c.url = c.url || URL.createObjectURL(c.blob); });
+  const first = !customs.length; customs = await mine.all().catch(() => []); customs.forEach(c => { c.url = links[c.id] = links[c.id] || URL.createObjectURL(c.blob); });
   if (first && scene === 'auto') { const v = localStorage.getItem('remonte_scene') || 'auto', c = customs.find(c => 'c' + c.id === v); scene = c ? c.url : /^(photo|decor-(mur|branche|gros)\.jpg)$/.test(v) ? v : 'auto'; }
-  const box = $('#scenes'); box.textContent = '';
-  const chip = (v, src, label, ic = 'wand') => el('button', { class: 'scene', 'aria-pressed': String(scene === v), 'aria-label': label, onclick: () => choose(v) }, src ? el('img', { src, alt: '' }) : icon(ic), el('span', {}, label));
-  box.append(chip('auto', null, 'Auto'), chip('photo', null, 'Embellir', 'spark'), chip('decor-mur.jpg', 'decor-mur.jpg', 'Mur'), chip('decor-branche.jpg', 'decor-branche.jpg', 'Branche'), chip('decor-gros.jpg', 'decor-gros.jpg', 'Gros plan'));
-  customs.forEach((c, i) => { c.url = c.url || URL.createObjectURL(c.blob); const b = chip(c.url, c.url, 'Décor ' + (i + 1)); box.append(b); c.id2 = c.id; });
-  box.append(el('button', { class: 'scene plus', 'aria-label': 'Ajouter un décor', onclick: () => pick(false, async ([f]) => {
-    try { const id = Date.now(); await mine.put({ id, blob: await toBlob(await toCanvas(f, 1920), .88) }); await scenes(); const c = customs.find(c => c.id === id); await choose(c.url); toast('Décor ajouté'); } catch (e) { toast('Image illisible'); }
-  }) }, icon('plus'), el('span', {}, 'Ajouter')));
-  $('#sceneDel').hidden = !customs.some(c => c.url === scene);
+  const box = $('#scenes'), at = box.scrollLeft; box.textContent = '';
+  const chip = (v, src, label, ic = 'wand') => el('div', { class: 'slot' }, el('button', { class: 'scene', 'data-v': v, 'aria-pressed': String(scene === v), 'aria-label': label, onclick: () => choose(v) }, src ? el('img', { src, alt: '' }) : icon(ic), el('span', {}, label)),
+    src ? el('button', { class: 'x', 'aria-label': 'Supprimer le décor ' + label, hidden: scene !== v, onclick: () => remove(v, label) }, icon('x')) : null);
+  box.append(chip('auto', null, 'Auto'), chip('photo', null, 'Embellir', 'spark'), ...BASE.filter(b => !gone().includes(b[0])).map(([v, t]) => chip(v, v, t)), ...customs.map((c, i) => chip(c.url, c.url, label(c, i))));
+  box.append(el('button', { class: 'scene plus', 'aria-label': 'Ajouter un décor', onclick: () => { $('#sceneBack').hidden = !gone().length; sheet('#sceneSheet', true); } }, icon('plus'), el('span', {}, 'Ajouter')));
+  box.scrollLeft = at;
+}
+async function remove(v, label) {
+  const c = customs.find(c => c.url === v); if (!confirm(c ? `Supprimer le décor « ${label} » ?` : `Retirer « ${label} » de la liste ?${v === WALL ? ' Auto continue de s\'en servir.' : ''} Tu pourras le remettre depuis Ajouter.`)) return;
+  if (c) await mine.del(c.id); else localStorage.setItem('remonte_scenes_off', JSON.stringify([...gone(), v]));
+  const p = choose('auto'); await scenes(); await p; if (c) { delete imgs[v]; URL.revokeObjectURL(v); }
+}
+// range un décor dans la liste et l'applique
+async function addScene(blob, more = {}, id = Date.now()) {
+  await mine.put({ id, blob, ...more }); await scenes(); const c = customs.find(c => c.id === id); $(`#scenes [data-v="${c.url}"]`).scrollIntoView({ inline: 'center', block: 'nearest' }); return choose(c.url);
+}
+// --- chat « Générer » : l'image est créée à partir de ce que la vendeuse imagine
+const still = () => { if (moving) throw new Error('Encore un instant, les photos se terminent'); };
+// revient au décor d'avant et retire celui qu'on vient d'ajouter
+const unscene = (id, was) => async () => { still(); await mine.del(id); const p = choose(was === 'auto' || was === 'photo' || BASE.some(b => b[0] === was) || customs.some(c => c.url === was) ? was : 'auto'); await scenes(); await p; };
+const short = t => { const w = t.replace(/[.,;:!?].*$/s, '').trim().split(/\s+/).slice(0, 2).join(' ').slice(0, 18) || 'Décor'; return w[0].toUpperCase() + w.slice(1); };
+const BACKDROP = `Crée une photo réaliste en format vertical 9:16 qui servira de fond pour présenter un vêtement à vendre.
+Suis fidèlement ce que la vendeuse imagine : lieu, objets, couleurs, matières, lumière.
+Contraintes : aucune personne, aucun vêtement, aucun cintre, aucun texte, aucun logo ni marque. Vue de face, à hauteur de buste, perspective naturelle. Garde le centre et le haut de l'image dégagés et peu chargés, car le vêtement sera placé devant ; mets les objets sur les côtés et en bas. Lumière douce venant de la gauche, arrière-plan légèrement flou s'il est lointain.`;
+async function imagine(text, past) {
+  still(); if (!localStorage.getItem('remonte_image_ok')) {
+    if (!confirm('Créer une image est un service payant de Google : environ 3 centimes par image, facturés sur ton compte Google. Si la facturation n\'est pas activée sur ce compte, rien n\'est facturé, mais Google peut refuser. Continuer ?')) throw Object.assign(new Error('Pas d\'image créée.'), { other: free }); localStorage.setItem('remonte_image_ok', '1');
+  }
+  const cur = customs.find(c => c.url === scene && c.demande), was = scene, parts = []; if (cur) { const s = await toCanvas(cur.blob, 1344); parts.push({ inlineData: { mimeType: 'image/jpeg', data: s.toDataURL('image/jpeg', .9).split(',')[1] } }); s.width = 0; }
+  parts.push({ text: BACKDROP + (cur ? `\nL'image jointe est le décor actuel, créé pour : « ${cur.demande} ». Si la demande le retouche, modifie cette image en gardant tout le reste identique. Si elle décrit un autre endroit, ignore l'image et crée un nouveau décor.` : '') + `\nCe que la vendeuse imagine : ${text}` });
+  let got; try { got = await imageOf(parts); } catch (e) { if (e.closed) e.other = free; throw e; }
+  const blob = await toBlob(await toCanvas(got, 1920), .92), id = Date.now(); still();
+  addScene(blob, { name: cur ? cur.name : short(text), demande: cur ? cur.demande + ' ; puis : ' + text : text }, id).catch(e => toast('Échec : ' + e.message));
+  return { text: 'Voilà ton décor, ajouté à la liste. Dis-moi ce que tu veux changer.', undo: unscene(id, was) };
+}
+// --- voie gratuite : le mur de l'app est repeint selon la demande
+const free = { label: 'Repeindre mon mur, gratuit', run: async (text, past) => {
+  still(); const cur = customs.find(c => c.url === scene && c.recette), was = scene, { reponse, nom, possible, modifie, ...recette } = await recipe(text, past, cur && { ...cur.recette, nom: cur.name });
+  const c = await paint(recette), blob = await toBlob(c, .9), id = Date.now(); c.width = 0; still();
+  addScene(blob, { name: nom, recette }, id).catch(e => toast('Échec : ' + e.message)); return { text: reponse, undo: unscene(id, was) };
+} };
+// --- chat sous les photos : Gemini regarde les résultats et règle les commandes de l'app, il ne repeint jamais l'article
+const FIXER = `Tu aides une vendeuse à corriger des photos de vêtements dont l'app a remplacé le fond. Tu reçois pour chaque photo le résultat, et parfois l'original. Tu ne modifies pas l'image toi-même : tu choisis des réglages.
+Pour chaque photo à corriger, donne un élément dans "photos" avec son numero et UNIQUEMENT les réglages à changer (valeurs absolues, l'état actuel est fourni) :
+- lumiere -30 à 60 ; chaleur -60 à 100 (0 = neutre) ; ombre 0 à 100.
+- taille 30 à 180 (100 = taille d'origine) ; droite et bas : déplacement en pourcentage de l'image, négatif pour gauche et haut.
+- place : "origine", "pend" (accroché en haut du mur), "pose" (posé au sol).
+- version : "embellie" remet les réglages de départ, "originale" montre la photo sans changement.
+- regenerer : true si le contour est mauvais, si un morceau de l'article, du cintre ou de la branche manque, ou si du vieux mur reste autour. Ne le combine pas avec d'autres réglages.
+- gomme : petites zones où il reste une tache ou un bout de vieux mur À CÔTÉ de l'article, box_2d = [haut, gauche, bas, droite] de 0 à 1000 sur l'image résultat. Jamais sur l'article, le cintre, le crochet ou la branche.
+- rendre : zones où un morceau de l'article a disparu et doit revenir, même format.
+Ne change jamais la couleur, la forme ou les défauts du vêtement : si on te le demande, refuse et explique que l'acheteur doit voir l'article réel.
+Le décor se change en haut de la page, pas ici. Si aucun réglage ne peut répondre, laisse "photos" vide et dis-le franchement.
+reponse : une ou deux phrases simples en français, en tutoyant, sans promettre que le résultat est parfait.`;
+const small = (img, max) => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); const d = c.toDataURL('image/jpeg', .8).split(',')[1]; c.width = 0; return { inlineData: { mimeType: 'image/jpeg', data: d } }; };
+const lim = (v, a, b) => Math.min(b, Math.max(a, v)), has = v => typeof v === 'number' && Number.isFinite(v);
+async function correct(text, past) {
+  if (moving || busy) throw new Error('Encore un instant, les photos se terminent');
+  const list = items.filter(i => i.done), sent = list.slice(0, 8), parts = []; if (!list.length) throw new Error('Ajoute d\'abord une photo.');
+  for (const [i, it] of sent.entries()) { parts.push({ text: `Photo ${i + 1}, résultat :` }, small(await picture(it), 900)); if (sent.length < 5) { const s = await toCanvas(it.f, 700); parts.push({ text: `Photo ${i + 1}, original :` }, small(s, 700)); s.width = 0; } }
+  const I = { type: 'INTEGER' }, zone = { type: 'ARRAY', items: { type: 'OBJECT', properties: { box_2d: { type: 'ARRAY', items: I } }, required: ['box_2d'] } };
+  parts.push({ text: `Décor : ${scene === 'auto' ? 'automatique' : scene === 'photo' ? 'fond d\'origine gardé (seuls lumiere, chaleur et version agissent)' : 'choisi par la vendeuse'}\nÉtat actuel : ${JSON.stringify(sent.map((it, i) => ({ numero: i + 1, lumiere: it.o.light, chaleur: it.o.warm, ombre: it.o.shadow, taille: Math.round(it.o.size * 100), place: it.mode, version: it.raw ? 'originale' : 'embellie' })))}\nÉchanges précédents : ${JSON.stringify(past)}\nDemande : ${text}` });
+  const o = await call({ system: FIXER, temperature: .2, max: 3000, parts, required: ['reponse', 'photos'], props: { reponse: { type: 'STRING' }, photos: { type: 'ARRAY', items: { type: 'OBJECT', required: ['numero'], properties: { numero: I, lumiere: I, chaleur: I, ombre: I, taille: I, droite: I, bas: I, place: { type: 'STRING', enum: ['origine', 'pend', 'pose'] }, version: { type: 'STRING', enum: ['embellie', 'originale'] }, regenerer: { type: 'BOOLEAN' }, gomme: zone, rendre: zone } } } } });
+  if (moving || busy) throw new Error('Les photos changent en ce moment, redemande dans un instant.');
+  const jobs = (Array.isArray(o.photos) ? o.photos : []).map(p => [sent[p.numero - 1], p]).filter(([it]) => it && items.includes(it)), old = [], failed = []; let skipped = 0;
+  for (const [it, p] of jobs) {
+    if (old.some(q => q[0] === it)) continue; old.push([it, { ...state(it), how: it.how }]);
+    try {
+      if (p.regenerer && scene !== 'photo') { await again(it, true); continue; }
+      busy = true; await ensure(it); it.hist.push(state(it)); it.raw = p.version === 'originale';
+      if (p.version === 'embellie') { Object.assign(it, { hand: false, touch: false, strokes: [] }); Object.assign(it.o, DEF); if (it.box) place(it, it.close || it.hung ? 'origine' : 'pend'); harmonize(); }
+      if (has(p.lumiere)) it.o.light = lim(p.lumiere, -30, 60); if (has(p.chaleur)) { it.o.warm = lim(p.chaleur, -60, 100); it.hand = true; } if (has(p.ombre)) it.o.shadow = lim(p.ombre, 0, 100);
+      if (it.box && !bare(it)) {
+        if (['origine', 'pend', 'pose'].includes(p.place)) { it.touch = true; place(it, p.place); } if (has(p.taille)) { it.touch = true; it.o.size = lim(p.taille, 30, 180) / 100; }
+        for (const [k, v] of [['dx', p.droite], ['dy', p.bas]]) if (has(v) && v) { it.touch = true; it.o[k] = lim(it.o[k] + v / 100, -1, 1); }
+        for (const [t, a] of [['erase', p.gomme], ['restore', p.rendre]]) for (const z of (Array.isArray(a) ? a : []).slice(0, 12)) { const s = zoneStroke(it, old[old.length - 1][1].o, z.box_2d, t); s ? it.strokes = [...it.strokes, s] : skipped++; }
+      }
+      paintMask(it); it.art = it.plain = null; await refresh(it); await save(it); await trim();
+    } catch (e) { failed.push(e.message); } finally { if (busy) { busy = false; status(''); } }
+  }
+  draw(); let say = o.reponse || 'C\'est fait.'; if (skipped) say += ' Une zone était trop grande pour la gomme sans risquer d\'abîmer l\'article : fais-la au doigt avec Retoucher.'; if (failed.length) say += ' Échec : ' + failed[0];
+  return { text: say, undo: old.length ? async () => {
+    if (moving || busy) throw new Error('Encore un instant, les photos se terminent'); busy = true;
+    try { for (const [it, { how, ...st }] of old) { if (!items.includes(it)) continue; if ((it.how || 0) !== (how || 0)) Object.assign(it, { how, mask: null, base: null, limb: null, front: null }); Object.assign(it, st, { o: { ...st.o }, strokes: st.strokes.slice(), art: null, plain: null }); await ensure(it); it.mode = st.mode; Object.assign(it.o, st.o); paintMask(it); await refresh(it); await save(it); await trim(); } }
+    finally { busy = false; status(''); draw(); }
+  } : null };
+}
+// zone donnée sur le résultat → trait de gomme dans le repère de la photo ; refusée au-delà de 6 % de l'image
+function zoneStroke(it, o, b, t) {
+  if (!Array.isArray(b) || b.length !== 4 || !b.every(has)) return null; const [y0, x0, y1, x1] = b.map(v => lim(v, 0, 1000) / 1000), w = (x1 - x0) / o.size, h = (y1 - y0) / o.size; if (w <= 0 || h <= 0 || w * h > .06) return null;
+  const H = it.src.height / it.src.width, X = ((x0 + x1) / 2 - .5 - o.dx) / o.size + .5, Y = ((y0 + y1) / 2 - .5 - o.dy) / o.size + .5, W = Math.min(w, h * H), a = Math.max(0, (w - W) / 2), c = Math.max(0, (h - W / H) / 2);
+  return { t, w: Math.max(.006, W), p: [[X - a, Y - c], [X + a, Y + c]] };
 }
 async function choose(v) {
   scene = v; $$('#scenes .scene').forEach(b => b.setAttribute('aria-pressed', 'false')); await redrawChips();
@@ -343,12 +445,11 @@ async function choose(v) {
   if (me !== turn) return; moving = false; if (!busy) { status(''); stop(); }
   if (items.some(i => !i.done && !i.err)) run();
 }
-let turn = 0, moving = false; // décor en train de changer : on n'enregistre pas un mélange de deux décors
+let talk = null, turn = 0, moving = false; // décor en train de changer : on n'enregistre pas un mélange de deux décors
 export const working = () => moving || busy;
 const early = () => (moving || busy) && (toast('Encore un instant, les photos se terminent'), true);
 async function redrawChips() {
-  const vals = ['auto', 'photo', 'decor-mur.jpg', 'decor-branche.jpg', 'decor-gros.jpg', ...customs.map(c => c.url)];
-  $$('#scenes .scene:not(.plus)').forEach((b, i) => b.setAttribute('aria-pressed', String(vals[i] === scene))); $('#sceneDel').hidden = !customs.some(c => c.url === scene);
+  $$('#scenes .slot').forEach(d => { const on = d.firstChild.dataset.v === scene; d.firstChild.setAttribute('aria-pressed', String(on)); if (d.children[1]) d.children[1].hidden = !on; });
 }
 const results = async () => { const out = []; for (const i of items) if (i.done) out.push(i.jpg = i.jpg || await toBlob(i.out)); return out; };
 
@@ -400,10 +501,14 @@ const changed = it => it.o.light !== 0 || it.o.shadow !== DEF.shadow || it.touch
 function auto() { E.raw = false; E.hand = false; E.strokes = []; E.touch = false; Object.assign(E.o, DEF); if (E.box) place(E, E.close || E.hung ? 'origine' : 'pend'); harmonize(); paintMask(E); redo(); sync(); later(); }
 export function init({ toAd }) {
   $('#decAdd').onclick = $('#decMore').onclick = add;
-  $('#decClear').onclick = () => { if (!confirm('Retirer toutes ces photos ? Tes séries enregistrées restent.')) return; items.forEach(i => drop('decor' + i.id)); items = []; hot = []; newSeries('decor'); draw(); };
+  $('#decClear').onclick = () => { if (!confirm('Retirer toutes ces photos ? Tes séries enregistrées restent.')) return; items.forEach(i => drop('decor' + i.id)); items = []; hot = []; newSeries('decor'); talk.clear(); draw(); };
   $('#decSave').onclick = async () => { if (early()) return; const b = await results(), s = saveSeries(b, 'decor', items.filter(i => i.done).map(i => i.f)); await share(b, 'decor_' + stamp()); if (await s) { note('decor', sigs(), seriesOf('decor')); toast('Gardé dans Séries'); } };
-  $('#decAd').onclick = async () => { if (!early()) toAd(await results(), true); };
-  $('#sceneDel').onclick = async () => { const c = customs.find(c => c.url === scene); if (c && confirm('Supprimer ce décor ?')) { await mine.del(c.id); await choose('auto'); await scenes(); } };
+  $('#decAd').onclick = async () => { if (!early()) toAd(await results(), 'decor'); };
+  $('#scenePhoto').onclick = () => { sheet('#sceneSheet', false); pick(false, async ([f]) => { try { await addScene(await toBlob(await toCanvas(f, 1920), .88)); toast('Décor ajouté'); } catch { toast('Image illisible : choisis une photo ou une image'); } }); };
+  const box = $('#sceneChat'), close = () => { box.hidden = true; }, gen = chat(box, { title: 'Générer un décor', hint: 'Décris le décor que tu imagines', waiting: 'Je crée ton décor…', send: imagine, close });
+  $('#sceneGen').onclick = () => { sheet('#sceneSheet', false); box.hidden = false; gen.focus(); };
+  $('#sceneBack').onclick = () => { localStorage.removeItem('remonte_scenes_off'); sheet('#sceneSheet', false); scenes(); toast('Décors d\'origine remis'); };
+  talk = chat($('#decChat'), { title: 'Corriger mes photos', hint: 'Photo 2 trop sombre…', send: correct });
   $('#vAgain').onclick = () => E && again(E);
   $$('#deTabs button').forEach(t => { t.onclick = () => { panel = t.dataset.tab; tool = null; sync(); }; });
   $('#vEdit').onclick = () => openTray($('#vTray').hidden);

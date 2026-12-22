@@ -115,3 +115,18 @@ dialog{border:0;color:inherit;width:100%;max-width:560px;margin:auto auto 0;padd
 .pic.redo canvas,#vStage.redo canvas{animation:wait .9s ease-in-out infinite alternate}#vAgain{display:inline-flex;align-items:center;gap:6px;margin-left:auto}#vAgain[hidden]{display:none}#vAgain svg{width:20px;height:20px}
 #version{text-align:center;font-size:13px;opacity:.65;margin:14px 0 0}#renew{display:block;width:100%;margin:0 0 12px}#renew[hidden]{display:none}
 #serAdd{width:100%;margin-bottom:14px;min-height:72px;border-radius:32px;background:#fff;display:flex;align-items:center;justify-content:center;gap:12px;font-weight:700;font-size:18px;transition:transform .2s}#serAdd svg{width:38px;height:38px;padding:8px;border-radius:50%;background:var(--c);color:#fff}#serAdd:active{transform:scale(.98)}
+
+/* chats */
+.chat{background:#fff;border-radius:28px;padding:10px 12px 12px 20px;margin-bottom:14px}#decChat{margin-top:14px}.chat .ph .round{background:var(--l)}
+.log{display:grid;gap:8px;margin:2px 8px 10px 0}.log:empty{display:none}.msg{max-width:88%;padding:10px 15px;border-radius:20px;background:var(--l);justify-self:start;font-size:16px;overflow-wrap:anywhere}.msg.me{background:var(--d);color:#fff;justify-self:end}.msg.bad{color:var(--bad)}.msg.wait p{animation:wait .8s ease-in-out infinite alternate}
+.undo{min-height:44px;font-weight:700;color:var(--d);text-decoration:underline;text-underline-offset:3px}
+.ask{display:flex;align-items:flex-end;gap:8px}.ask textarea{margin:0;min-height:48px;border-radius:24px;padding:12px 18px;overflow:auto}.go{background:var(--d);color:#fff}
+/* décors à supprimer */
+.scene{position:relative}.slot{position:relative;flex:none}.slot .x{position:absolute;right:-8px;top:-8px;width:44px;height:44px;display:grid;place-items:center}.slot .x svg{width:26px;height:26px;padding:5px;border-radius:50%;background:var(--ink);color:#fff}.scene span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.pick button{min-height:128px;border-radius:28px;background:var(--l);font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}.pick svg{width:48px;height:48px;padding:11px;border-radius:50%;background:var(--d);color:#fff}
+/* page d'une série */
+.oneName{display:block;width:100%;text-align:left;font-size:27px;font-weight:800;letter-spacing:-.01em;line-height:1.15;margin-bottom:18px;overflow-wrap:anywhere}.oneName svg{display:inline-block;width:20px;height:20px;opacity:.7;margin-left:8px;vertical-align:-2px}
+#one .grid{margin-bottom:14px}#one .pic{border-width:0;border-radius:20px}#one .pic img{aspect-ratio:3/4;object-fit:cover}#one .fold .text{margin:6px 0 0}#one .fold h2{font-size:18px}#one .fold p{margin-bottom:14px}#one textarea{background:var(--l)}#one .ph{min-height:44px}#one .ph .round{background:var(--l)}#one .pair .second{background:var(--l)}#one .fold summary>svg:first-child{margin:0;transform:none}
+.name{min-width:0}.name span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.meta>span{flex:none;margin-left:12px}
+#one .wide.second{background:var(--l)}
+.scenes{align-items:flex-start}

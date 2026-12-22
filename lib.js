@@ -77,9 +77,9 @@ export async function share(blobs, name) {
 export const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
 export const series = store('remonte', 'series');
 const index = store('remonte_index', 'i'); // fiche légère de chaque série (nom, date, 3 vignettes) : les photos ne sont lues qu'au besoin
-async function card(rec, name) {
+async function card(rec) {
   const mini = []; for (const b of rec.blobs.filter(Boolean).slice(0, 3)) try { mini.push(await toBlob(await toCanvas(b, 420), .85)); } catch {}
-  const c = { id: rec.id, date: rec.date, name: name === undefined ? rec.name : name, n: rec.blobs.filter(Boolean).length, mini }; await index.put(c); return c;
+  return turnOf(rec.id, async () => { const c = { name: rec.name, ...await index.get(rec.id), id: rec.id, date: rec.date, n: rec.blobs.filter(Boolean).length, mini }; await index.put(c); return c; }); // le nom et l'annonce déjà rangés restent
 }
 export async function listSeries() {
   const have = await index.all(), out = [];
@@ -87,13 +87,18 @@ export async function listSeries() {
   return out.sort((a, b) => b.date - a.date);
 }
 export const openSeries = async id => { const r = await series.get(id); return { blobs: r.blobs.filter(Boolean), srcs: r.srcs && r.srcs.every(Boolean) ? r.srcs : null }; };
-export const nameSeries = (c, name) => index.put({ ...c, name });
+// Nom donné à la main : il reste. Sinon la série porte le titre de son annonce.
+const lane = {}, turnOf = (id, f) => { const p = (lane[id] || Promise.resolve()).then(f); lane[id] = p.catch(() => {}); return p; };
+export const seriesCard = id => index.get(id).then(c => c || null);
+export const nameSeries = (id, name) => turnOf(id, async () => { const c = await index.get(id); if (c) await index.put({ ...c, name: name || (c.ad && c.ad.title) || '', auto: !name }); });
+export const saveAd = (id, ad) => turnOf(id, async () => { const c = await index.get(id); if (c) await index.put({ ...c, ad, ...(!c.name || c.auto ? { name: ad.title || c.name || '', auto: true } : {}) }); });
+export const titleOf = c => c.name || 'Article sans nom';
 export const dropSeries = async id => { await series.del(id); await index.del(id); };
 // Même travail enregistré deux fois : la série est mise à jour au lieu d'être doublée. `srcs` : photos avant décor.
 export async function saveSeries(blobs, from, srcs) {
   const K = 'remonte_serie_' + from, id = +localStorage.getItem(K) || Date.now(); localStorage.setItem(K, id); // réservé tout de suite : deux appuis rapprochés ne font qu'une série
   try {
-    const old = (await index.all()).find(s => s.id === id), rec = { id, date: old ? old.date : Date.now(), blobs, srcs }; await series.put(rec); await card(rec, old && old.name); return true;
+    const old = (await index.all()).find(s => s.id === id), rec = { id, date: old ? old.date : Date.now(), blobs, srcs }; await series.put(rec); await card(rec); tell('serie', { from, id }); return true;
   } catch { toast('Plus de place sur le téléphone : supprime une série', 5000); return false; }
 }
 export async function createSeries(blobs) { const rec = { id: Date.now(), date: Date.now(), blobs }; await series.put(rec); await card(rec); return rec.id; }
@@ -112,7 +117,8 @@ export async function rescue(blobs, srcs) {
   catch { return confirm('Plus de place pour garder les photos déjà dans cet onglet. Les remplacer quand même ?'); }
 }
 export const seriesOf = from => 'serie' + localStorage.getItem('remonte_serie_' + from);
-export const newSeries = from => localStorage.removeItem('remonte_serie_' + from);
+export const newSeries = from => { localStorage.removeItem('remonte_serie_' + from); tell('detache', { from }); };
+const ears = {}, tell = (k, v) => (ears[k] || []).forEach(f => f(v)); export const hear = (k, f) => { (ears[k] = ears[k] || []).push(f); };
 // Travail en cours, gardé sur le téléphone jusqu'à ce qu'on le retire
 const desk = store('remonte_travail', 't'); let full = false;
 // une écriture et un retrait de la même photo se font dans l'ordre demandé : sans cela, une photo retirée pendant son enregistrement reviendrait à la réouverture
@@ -132,7 +138,7 @@ export const onShow = (tab, fn) => { hooks[tab] = fn; };
 export function go(tab) {
   document.body.dataset.tab = tab; $('#toast').classList.remove('show');
   $$('.screen').forEach(s => { s.hidden = s.id !== 's-' + tab; });
-  $$('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.go === tab ? 'page' : 'false'));
+  $$('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.go === (tab === 'serie' ? 'series' : tab) ? 'page' : 'false'));
   scrollTo(0, 0); hooks[tab] && hooks[tab]();
 }
 export function sheet(id, open) {

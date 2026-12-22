@@ -111,6 +111,7 @@ function find(src, a, b, tint, deep, given) { // given : mur déjà trouvé par 
   if (limb && !done) bark({ keep, limb, thin, w, h, I, I1, tx, grain });
   if (!done) tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi });
   if (!limb && crook({ keep, thin, w, h, I1 })) best = best || true;
+  const rim = limb && !done && trunk({ keep, limb, thin, w, h, I1 }), front = rim && wireOver({ keep, limb, thin, w, h, I1, ...rim }); if (front) { groom({ keep, limb, thin, w, h, I1 }); for (let i = 0; i < n; i++) if (front[i] > 0) { limb[i] = Math.min(limb[i], 1 - front[i]); keep[i] = 1; } return { w, h, cover, wire: true, thin, keep, limb, front }; }
   if (limb && hook({ keep, limb, thin, was: first.keep, w, h, side })) best = best || true;
   if (limb && !done && stem({ keep, limb, thin, w, h })) best = best || true;
   if (limb && !done && steel({ keep, limb, thin, w, h, I1 })) best = best || true;
@@ -490,4 +491,81 @@ function redo({ keep, limb, thin, w, h, L, I1, side, had, strict }) {
   for (let i = 0; i < n; i++) if (line[i] && M[i] === 1) M[i] = 4;
   for (let i = 0; i < n; i++) { keep[i] = M[i] === 1 ? 0 : 1; limb[i] = M[i] === 2 ? 1 : 0; thin[i] = line[i] && !limb[i] ? 1 : 0; }
   return hit || had;
+}
+// Bords de la branche : deux lignes continues, le plus haut contraste d'une colonne à l'autre. Comble les morsures et prolonge jusqu'au cadre une branche coupée trop tôt.
+function trunk({ keep, limb, thin, w, h, I1 }) {
+  const n = w * h, main = regions(Float32Array.from(limb, v => v > .5 ? 1 : 0), w, h, true).list.sort((p, q) => q.n - p.n)[0]; if (!main) return null;
+  const T0 = new Int16Array(w).fill(-1), Q0 = new Int16Array(w).fill(-1); for (const p of main.px) { const x = p % w, y = p / w | 0; if (T0[x] < 0 || y < T0[x]) T0[x] = y; if (y > Q0[x]) Q0[x] = y; }
+  let a = 0, b = w - 1; while (a < w && T0[a] < 0) a++; while (b > a && T0[b] < 0) b--; if (b - a < w * .4) return null; for (let x = a; x <= b; x++) if (T0[x] < 0) { T0[x] = T0[x - 1]; Q0[x] = Q0[x - 1]; }
+  const med = l => l.slice().sort((p, q) => p - q)[l.length >> 1], thick = med(Array.from({ length: b - a + 1 }, (_, k) => Q0[a + k] - T0[a + k])); if (thick < 12 || thick > h * .16) return null;
+  const S = I1.map(c => blur(c, w, h, 1)), edge = (x, y) => { if (y < 3 || y > h - 4) return 0; let t = 0; for (const c of S) t += Math.abs(c[(y - 2) * w + x] - c[(y + 2) * w + x]); return Math.min(60, t / 3); };
+  // couleur du mur alentour : l'extérieur du bord doit lui ressembler, l'intérieur non
+  const far = blur(keep, w, h, 4), B = fill(I1, far.map(v => v < .02 ? 1 : 0), w, h, [8, 24, 80, 300]), off = new Float32Array(n); for (let i = 0; i < n; i++) { let t = 0; for (let k = 0; k < 3; k++) t += Math.abs(S[k][i] - B[k][i]); off[i] = Math.min(40, t / 3); }
+  const cum = new Float32Array(n + w); for (let i = 0; i < n; i++) cum[i + w] = cum[i] + off[i]; const mean = (x, p, q) => { p = Math.max(0, p); q = Math.min(h, q); return q > p ? (cum[q * w + x] - cum[p * w + x]) / (q - p) : 0; };
+  const busy = x => { for (let y = Math.max(0, T0[x] - 6); y < Math.min(h, Q0[x] + 14); y++) if (keep[y * w + x] && limb[y * w + x] < .5) return true; return false; };
+  // up : 1 bord du haut, -1 bord du bas
+  const score = (x, y, up) => up > 0 ? edge(x, y) + mean(x, y + 1, y + 9) * .5 - mean(x, y - 11, y - 2) * .9 : edge(x, y) + mean(x, y - 9, y) * .5 - mean(x, y + 3, y + 12) * .9;
+  const follow = (xs, prior, win, up, free, was) => { // programmation dynamique le long des colonnes xs
+    const R = Math.max(...xs.map(win)), N = 2 * R + 1; let prev = new Float64Array(N); const from = []; let pc = 0;
+    xs.forEach((x, j) => { const c = Math.round(prior(x)), W = win(x), cur = new Float64Array(N).fill(-1e9), f = new Int16Array(N); for (let k = R - W; k <= R + W; k++) { const y = c + k - R; if (y < -4 || y > h - 5) continue; let v = -1e9, g = k; if (!j) v = -Math.abs(k - R) * .8; else for (let d = -4; d <= 4; d++) { const q = y + d - pc + R; if (q < 0 || q >= N) continue; const t = prev[q] - Math.abs(was ? d : d + c - pc) * 3.2; if (t > v) { v = t; g = q; } } cur[k] = v + (free && free(x) ? -Math.abs(y - was[x]) * 2 : score(x, Math.max(0, y), up)) - (was ? 0 : Math.abs(k - R) * .12); f[k] = g; } from.push([f, c]); prev = cur; pc = c; });
+    let k = 0; for (let q = 0; q < N; q++) if (prev[q] > prev[k]) k = q; const out = []; for (let j = xs.length - 1; j >= 0; j--) { out[j] = from[j][1] + k - R; k = from[j][0][k]; } return out;
+  };
+  // enveloppe : la ligne droite qui saute par-dessus un creux, en suivant la pente de la branche
+  const hull = (v, up) => Float32Array.from(v, (_, x) => { if (x < a || x > b) return -1; let m = v[x]; for (let d = 6; d <= 108; d += 6) for (const [p, q] of [[d, d], [d, 114 - d]]) { const u = x - p, z = x + q; if (u < a || z > b) continue; const t = (v[u] * q + v[z] * p) / (p + q); m = up > 0 ? Math.min(m, t) : Math.max(m, t); } return m; });
+  const hi = hull(T0, 1), lo = hull(Q0, -1), xs = Array.from({ length: b - a + 1 }, (_, k) => a + k), hold = xs.map(busy), free = x => x >= a && x <= b && hold[x - a];
+  const sup = follow(xs, x => (hi[x] - 4 + T0[x] + 5) / 2, x => Math.ceil((T0[x] - hi[x] + 9) / 2), 1, free, T0), inf = follow(xs, x => (lo[x] + 4 + Q0[x] - 5) / 2, x => Math.ceil((lo[x] - Q0[x] + 9) / 2), -1, free, Q0);
+  const T = new Float32Array(w).fill(-1), Q = new Float32Array(w).fill(-1); xs.forEach((x, k) => { T[x] = T0[x] < 9 ? 0 : sup[k]; Q[x] = inf[k]; }); // branche qui touche le haut de l'image : son bord est hors champ
+  const a0 = a, b0 = b;
+  // les deux bords ensemble : l'épaisseur change peu, ce qui évite de suivre une veine ou une ombre du mur
+  const both = (list, line, d0) => {
+    const cs = S.map(c => { const o = new Float32Array(n + w); for (let i = 0; i < n; i++) o[i + w] = o[i] + c[i]; return o; }), seg = (o, x, p, q) => { p = Math.max(0, p); q = Math.min(h, q); return q > p ? (o[q * w + x] - o[p * w + x]) / (q - p) : o[Math.min(h, p + 1) * w + x] - o[Math.min(h - 1, p) * w + x]; };
+    const step = (x, y) => { let t = 0; for (const o of cs) for (const u of [-2, 0, 2]) { const X = Math.min(w - 1, Math.max(0, x + u)); t += (seg(o, X, y - 9, y - 1) - seg(o, X, y + 2, y + 10)) * (u ? 1 : 2) / 4; } let v = 0; for (const o of cs) v = Math.max(v, Math.abs(seg(o, x, y - 9, y - 1) - seg(o, x, y + 2, y + 10))); return Math.min(30, (Math.abs(t) / 3 + v) / 2) * 1.6; }; // marche de couleur : une veine, pareille des deux côtés, ne compte pas
+    const R = 34, NT = 2 * R + 1, lowD = Math.round(d0 * .9), ND = Math.max(4, Math.round(d0 * 1.4) - lowD + 1), size = NT * ND; let prev = new Float64Array(size).fill(-1e9), pc = 0; const from = [];
+    list.forEach((x, j) => { const c = Math.round(line(x)), cur = new Float64Array(size).fill(-1e9), f = new Int32Array(size), up = new Float32Array(NT), dn = new Float32Array(NT + ND);
+      for (let k = 0; k < NT; k++) { const y = c + k - R; up[k] = y < 3 ? 6 : step(x, y); } for (let k = 0; k < NT + ND; k++) { const y = c + k - R + lowD; dn[k] = y < 3 || y > h - 5 ? 0 : step(x, y); }
+      for (let k = 0; k < NT; k++) for (let e = 0; e < ND; e++) { let v = -1e9, g = 0; if (!j) v = -(Math.max(0, k - R) + Math.max(0, Math.abs(k - R) - 8) + Math.max(0, d0 - e - lowD)) * 4; else for (let dt = -1; dt <= 1; dt++) { const q = k + dt; if (q < 0 || q >= NT) continue; for (let dd = -1; dd <= 1; dd++) { const ee = e + dd; if (ee < 0 || ee >= ND) continue; const z = prev[q * ND + ee] - Math.abs(dt) * 12 - Math.abs(dd) * 12; if (z > v) { v = z; g = q * ND + ee; } } } const Y = c + k - R, has = x >= a0 && x <= b0, lack = has ? Math.max(0, Y - T0[x] - 1) + Math.max(0, Q0[x] - 1 - Y - e - lowD) : 0; cur[k * ND + e] = v + up[k] + dn[k + e] - lack * 9 - Math.abs(e + lowD - d0 * 1.1) * .3; f[k * ND + e] = g; }
+      from.push([f, c]); prev = cur; pc = c; });
+    let i = 0; for (let k = 0; k < size; k++) if (prev[k] > prev[i]) i = k; const t = [], q = []; for (let j = list.length - 1; j >= 0; j--) { t[j] = from[j][1] + (i / ND | 0) - R; q[j] = t[j] + lowD + i % ND; i = from[j][0][i]; } return [t, q, step];
+  };
+  // prolongement : la même branche, plus loin, tant que ses deux bords se voient jusqu'au cadre
+  let grown = 0; for (const dir of [-1, 1]) {
+    const end = dir < 0 ? a : b, room = dir < 0 ? a : w - 1 - b; if (room < 3 || room > w * .3) continue; const s = end - dir * 62, r = end - dir * 106, list = []; for (let x = s; x >= 0 && x < w; x += dir) list.push(x);
+    const st = (T[s] - T[r]) / 44, [t, q, step] = both(list, x => T[s] + st * Math.abs(x - s), Q[s] - T[s]);
+    const ext = list.map((x, k) => [x, t[k], q[k]]).slice(62), avg = f => ext.reduce((m, e) => m + f(e), 0) / (ext.length || 1), up = avg(([x, y]) => y < 4 ? 14 : step(x, y)), dn = avg(([x, , y]) => step(x, y)), ok = Math.min(up, dn) > 5 && up + dn > 16 ? 1 : 0; if (window.__c) console.log('SEEDS contrôle marche', up.toFixed(1), dn.toFixed(1));
+    if (window.__c) console.log('SEEDS contrôle prolonge', dir, room, ok.toFixed(2)); if (ok < .45) continue; list.forEach((x, k) => { T[x] = t[k]; Q[x] = q[k]; }); if (dir < 0) a = 0; else b = w - 1; grown += room;
+  }
+  // garde-fou : si la nouvelle forme s'éloigne trop de l'ancienne, on ne touche à rien
+  let plus = 0, less = 0; const at = new Uint8Array(n); for (let x = a; x <= b; x++) for (let y = Math.max(0, Math.round(T[x])); y <= Q[x]; y++) at[y * w + x] = 1;
+  // un ajout qui a exactement la couleur du mur n'est pas du bois
+  const old = Array.from({ length: w }, (_, x) => x >= a0 + (a < a0 ? 62 : 0) && x <= b0 - (b > b0 ? 62 : 0)); for (const g of regions(Float32Array.from(at, (v, i) => v && !keep[i] && old[i % w] ? 1 : 0), w, h, true).list) { const m = median(g.px, i => off[i]); if (window.__c && g.n > 40) console.log('SEEDS contrôle ajout', g.n, m.toFixed(1), g.px[0] % w, g.px[0] / w | 0); if (g.n > 25 && m < (g.n < 200 ? 4.6 : 2)) for (const p of g.px) at[p] = 0; }
+  for (let i = 0; i < n; i++) { if (at[i] && !keep[i]) plus++; if (!at[i] && limb[i] > .5) less++; } if (window.__c) console.log('SEEDS contrôle branche', main.n, '+' + plus, '-' + less, 'prolongée', grown); if (plus > main.n * .45 || less > main.n * .25) return null;
+  for (let i = 0; i < n; i++) { if (at[i]) { if (!keep[i] || thin[i]) { keep[i] = 1; if (!(limb[i] > .5)) limb[i] = 1; thin[i] = 0; } } else if (limb[i] > .5) { let near = 0; const x = i % w, y = i / w | 0; if (T[x] >= 0) near = Math.min(Math.abs(y - T[x]), Math.abs(y - Q[x])); if (near < 9) { limb[i] = 0; keep[i] = 0; } } }
+  return { T, Q, a, b };
+}
+// Crochet de métal : le chemin le moins coloré et le plus net, du cintre jusqu'au-dessus de la branche. Rend faux si la photo n'en montre pas.
+function wireOver({ keep, limb, thin, w, h, I1, T, Q }) {
+  const n = w * h, map = f => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = f(i); return o; }, er = blur(map(i => keep[i] && !(limb[i] > .5) ? 1 : 0), w, h, 4), di = blur(map(i => er[i] > .98 ? 1 : 0), w, h, 5), big = regions(map(i => keep[i] && !(limb[i] > .5) && di[i] > .001 ? 1 : 0), w, h, true).list.sort((p, q) => q.n - p.n)[0]; if (!big) return null;
+  const rows = new Map(); for (const p of big.px) { const y = p / w | 0, x = p % w, e = rows.get(y); if (!e) rows.set(y, [x, x]); else { e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); } }
+  const y = Math.min(...[...rows].filter(e => e[1][1] - e[1][0] > 11).map(e => e[0])), r = rows.get(y + 3) || rows.get(y); if (!r || r[1] - r[0] > w * .34) return null; const cx = (r[0] + r[1]) >> 1, z = Math.min(2.2, Math.max(1, (r[1] - r[0]) / 60));
+  if (cx < 30 || cx > w - 30 || !(T[cx] >= 0) || Q[cx] > y || y - Q[cx] > 110 * z) return null;
+  const L = map(i => .3 * I1[0][i] + .59 * I1[1][i] + .11 * I1[2][i]), tint = map(i => (I1[0][i] - I1[2][i]) / (L[i] + 10)), R = 62 * z | 0, x0 = Math.max(9, cx - R), x1 = Math.min(w - 10, cx + R), top = Math.max(2, Math.min(...Array.from(T.slice(x0, x1 + 1)).filter(v => v >= 0)) - 3 | 0), W = x1 - x0 + 1, H = y - top + 1;
+  let sg = 1, sv = 0; for (const s of [1, -1]) for (let x = cx - 9; x <= cx + 9; x++) { let t = 0, c = 0; for (let Y = Math.round(Q[cx]) + 3; Y < y - 1; Y++) { const i = Y * w + x; let m = -99; for (let k = -1; k < 2; k++) m = Math.max(m, Math.min((L[i + k] - L[i + k - 3]) * s, (L[i + k] - L[i + k + 3]) * s)); t += Math.min(30, m); c++; } if (c && t / c > sv) { sv = t / c; sg = s; } } // tige plus claire ou plus sombre que le mur
+  const D = [[1, 0], [0, 1], [1, 1], [1, -1]], G = z > 1.4 ? [4, 6] : [3, 4]; const pow = (X, Y) => { const i = Y * w + X; let m = 0; for (const [dx, dy] of D) for (const k of G) { const d = (dy * w + dx) * k; if (i - Math.abs(d) < 0 || i + Math.abs(d) >= n) continue; const c = Math.min(tint[i - d], tint[i + d]) - tint[i], b = Math.min(L[i] - L[i - d], L[i] - L[i + d]), n2 = Math.min(L[i - d] - L[i], L[i + d] - L[i]); const wood = limb[i] > .5; m = Math.max(m, wood ? Math.max(0, c) * 260 + Math.max(0, b) * .45 : Math.max(0, i > Q[X] * w && Y > Q[X] ? (sg > 0 ? b : n2) : Math.max(b, n2)) + Math.max(0, c) * 60); } return Math.min(40, m); };
+  const P = new Float32Array(W * H); for (let j = 0; j < H; j++) for (let k = 0; k < W; k++) P[j * W + k] = pow(x0 + k, top + j);
+  if (window.__c) window.__pow = { P, W, H, x0, top };
+  // plus court chemin, pas à pas
+  const cost = new Float64Array(W * H).fill(1e9), from = new Int32Array(W * H).fill(-1), Bk = Array.from({ length: 4096 }, () => []); const put = (i, c, f) => { if (c < cost[i] - 1e-9) { cost[i] = c; from[i] = f; Bk[Math.min(4095, c * 8 | 0)].push(i); } };
+  for (let k = 0; k < W; k++) { const d = Math.abs(x0 + k - cx); if (d < 11 * z) put((H - 1) * W + k, d * .25, -1); }
+  for (let lv = 0; lv < 4096; lv++) for (let m = 0; m < Bk[lv].length; m++) { const i = Bk[lv][m]; if ((Math.min(4095, cost[i] * 8 | 0)) !== lv) continue; const X = i % W, Y = i / W | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const u = X + dx, v = Y + dy; if (!(dx || dy) || u < 0 || v < 0 || u >= W || v >= H) continue; const j = v * W + u; put(j, cost[i] + Math.hypot(dx, dy) * ((limb[(v + top) * w + x0 + u] > .5 ? .35 : .9) + 5 / (P[j] + 1.6)) * (dy < 0 ? 1 : 1.6), i); } }
+  let goal = -1, best = 1e9; for (let k = 0; k < W; k++) { const X = x0 + k; if (!(T[X] >= 0)) continue; const j = Math.max(0, Math.round(T[X]) + 1 - top), i = j * W + k; if (cost[i] < best) { best = cost[i]; goal = i; } } if (goal < 0) return null;
+  const path = []; for (let i = goal; i >= 0; i = from[i]) path.push(i); const wood = path.filter(i => limb[(top + (i / W | 0)) * w + x0 + i % W] > .5), pw = wood.map(i => P[i]).sort((p, q) => p - q), good = pw.filter(v => v > 6).length / (pw.length || 1);
+  if (window.__c) console.log('SEEDS contrôle fil', path.length, 'bois', wood.length, 'moitié', (pw[pw.length >> 1] || 0).toFixed(1), 'net', good.toFixed(2)); if (wood.length < 8 || good < .72 || pw[pw.length >> 1] < 9) return null;
+  // le fil, seul : ce qui avait été ajouté autour est retiré
+  const front = new Float32Array(n), line = path.map(i => (top + (i / W | 0)) * w + x0 + i % W), set = new Map(), half = z > 1.4 ? 3 : 2; for (let Y = top; Y < y; Y++) for (let X = x0; X <= x1; X++) { const i = Y * w + X; if (keep[i] && !(limb[i] > .5) && di[i] <= .001) { if (Y >= T[X] && Y <= Q[X]) limb[i] = 1; else { keep[i] = 0; } thin[i] = 0; } else if (limb[i] > 0 && limb[i] < 1) limb[i] = 1; }
+  for (const p of line) for (let dy = -half; dy <= half; dy++) for (let dx = -half; dx <= half; dx++) { const d = Math.hypot(dx, dy), v = Math.max(0, Math.min(1, half + .1 - d)); if (v > 0) set.set(p + dy * w + dx, Math.max(set.get(p + dy * w + dx) || 0, v)); }
+  // bout du crochet, posé sur le dessus : franchement moins coloré que le bois, relié au fil
+  const seen = new Set(line), open = line.filter(p => (p / w | 0) < T[p % w] + 14); for (let a = 0; a < open.length && open.length < 400; a++) { const p = open[a]; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const q = p + dy * w + dx, X = q % w, Y = q / w | 0; if (seen.has(q) || X < x0 || X > x1 || Y < 2 || Y > T[X] + 14 || Y < T[X] - 16 || Math.abs(X - goal % W - x0) > 26 * z) continue; seen.add(q); if (pow(X, Y) > (Y < T[X] ? 9 : 11)) { open.push(q); set.set(q, Math.max(set.get(q) || 0, 1)); } } }
+  for (const [p, v] of set) { if (p < 0 || p >= n || di[p] > .001 && !(limb[p] > .5)) continue; if (limb[p] > .5) { limb[p] = 1 - v; front[p] = v; if (v > .5) thin[p] = 0; } else { thin[p] = Math.max(thin[p], v); if (v > .5) keep[p] = 1; } }
+  const foot = line[line.length - 1]; for (let k = 0; k < 9; k++) for (let d = -1; d < 2; d++) { const p = foot + k * w + d; if (p < n) { keep[p] = 1; if (!(limb[p] > 0)) thin[p] = 1; } }
+  return front;
 }

@@ -34,6 +34,9 @@
 <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16M9.500 6.500 12 4l2.500 2.500M9.500 17.500 12 20l2.500-2.500M6.500 9.500 4 12l2.500 2.500M17.500 9.500 20 12l-2.500 2.500" class="s"/></symbol>
 <symbol id="i-erase" viewBox="0 0 24 24"><path d="m4.500 14.500 9-9a2 2 0 0 1 2.800 0l3.200 3.200a2 2 0 0 1 0 2.800L12 19H8.500l-4-3.500a.7.7 0 0 1 0-1zM9.500 9.500l6 6" class="s"/></symbol>
 <symbol id="i-brush" viewBox="0 0 24 24"><path d="M19.500 4.500 11 13M8.500 13.500c-2 0-3 1.500-3 3.200 0 1.300-.8 2-1.500 2.300 1 .7 2.300 1 3.500 1 2.200 0 3.700-1.500 3.700-3.500a2.800 2.800 0 0 0-2.700-3z" class="s"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5.500M6 11l6-6 6 6" class="s"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m14.500 6-6 6 6 6" class="s"/></symbol>
+<symbol id="i-photo" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3.500" class="s"/><path d="m5 16.500 4.500-4.500 3.500 3.500 2-2 4 4" class="s"/><circle cx="15" cy="9.500" r="1.300" fill="currentColor"/></symbol>
 </defs></svg>
 
 <main>
@@ -65,12 +68,14 @@
 </section>
 
 <section class="screen" id="s-decor" hidden>
-  <header class="top"><h1>Décor <i id="decCount"></i></h1><button class="round" id="sceneDel" aria-label="Supprimer ce décor" hidden><svg><use href="#i-trash"/></svg></button></header>
+  <header class="top"><h1>Décor <i id="decCount"></i></h1></header>
   <div class="scenes" id="scenes"></div>
+  <div id="sceneChat" hidden></div>
   <div class="status" id="decStatus" role="status" hidden><span id="decStatusText"></span><div class="load" hidden><b id="decBar"></b></div></div>
   <div id="decEmpty" class="empty"><button class="blob" id="decAdd"><svg><use href="#i-plus"/></svg><span>Ajouter mes photos</span></button></div>
   <div id="decFull" hidden>
     <div class="grid" id="decGrid"></div>
+    <div id="decChat" hidden></div>
     <div class="bar"><button class="round" id="decMore" aria-label="Ajouter"><svg><use href="#i-plus"/></svg></button><button class="round" id="decClear" aria-label="Tout retirer"><svg><use href="#i-trash"/></svg></button><button class="round" id="decAd" aria-label="Écrire l'annonce"><svg><use href="#i-annonce"/></svg></button><button class="main" id="decSave">Enregistrer</button></div>
   </div>
 </section>
@@ -88,6 +93,7 @@
       <div class="price" id="price"><strong id="priceMain"></strong><span id="priceRange"></span><p id="priceWhy"></p></div>
       <div class="paper"><div class="ph"><h2>Titre</h2><button class="round" data-copy="#title" aria-label="Copier le titre"><svg><use href="#i-copy"/></svg></button></div><textarea id="title" rows="2" aria-label="Titre"></textarea></div>
       <div class="paper"><div class="ph"><h2>Description</h2><button class="round" data-copy="#body" aria-label="Copier la description"><svg><use href="#i-copy"/></svg></button></div><textarea id="body" aria-label="Description"></textarea></div>
+      <div id="adChat"></div>
       <details class="fold warn" id="checkList"><summary>À vérifier <b></b><svg><use href="#i-chev"/></svg></summary><ul></ul></details>
       <details class="fold bad" id="flawList"><summary>Défauts signalés <b></b><svg><use href="#i-chev"/></svg></summary><ul></ul></details>
       <div class="pair"><button class="second write">Réécrire</button><button class="main" id="adNew">Nouvelle annonce</button></div>
@@ -99,6 +105,12 @@
   <header class="top"><h1>Séries</h1></header>
   <div id="serEmpty" class="empty" hidden><button class="blob" id="serFirst"><svg><use href="#i-plus"/></svg><span>Créer ma première série</span></button><p class="hint">Chaque « Enregistrer » garde tes photos ici, jusqu'à ce que tu les supprimes.</p></div>
   <div id="serList"></div>
+</section>
+
+<section class="screen" id="s-serie" hidden>
+  <header class="top"><button class="round" id="oneBack" aria-label="Retour aux séries"><svg><use href="#i-back"/></svg></button><button class="round" id="oneDel" aria-label="Supprimer cette série"><svg><use href="#i-trash"/></svg></button></header>
+  <button class="oneName" id="oneName" aria-label="Renommer"></button>
+  <div id="one"></div>
 </section>
 </main>
 
@@ -132,9 +144,13 @@
 <dialog id="settings"><div class="ph"><h2>Réglages</h2><button class="round soft shut" aria-label="Fermer"><svg><use href="#i-x"/></svg></button></div>
   <label>Clé Gemini<input type="password" id="key" autocomplete="off" placeholder="Colle ta clé"></label>
   <label>Modèle<input type="text" id="model" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-  <p class="note">Sert à écrire les annonces. La clé reste sur ce téléphone. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Créer une clé</a></p>
+  <p class="note">Sert à écrire les annonces, aux chats et à créer des décors. La clé reste sur ce téléphone. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Créer une clé</a></p>
   <button class="main wide" id="setSave">Enregistrer</button>
   <div class="move"><h3>Changer de téléphone ou d'icône</h3><div class="pair"><button class="second" id="setCopy">Copier</button><button class="second" id="setPaste">Coller</button></div></div></dialog>
+
+<dialog id="sceneSheet"><div class="ph"><h2>Ajouter un décor</h2><button class="round soft shut" aria-label="Fermer"><svg><use href="#i-x"/></svg></button></div>
+  <div class="pick"><button id="scenePhoto"><svg><use href="#i-photo"/></svg>Photo ou document</button><button id="sceneGen"><svg><use href="#i-spark"/></svg>Générer</button></div>
+  <button class="text center" id="sceneBack">Remettre les décors d'origine</button></dialog>
 
 <dialog id="tplSheet"><div class="ph"><h2>Modèle</h2><button class="round soft shut" aria-label="Fermer"><svg><use href="#i-x"/></svg></button></div>
   <label>Nom<input type="text" id="tplName" placeholder="Vêtements"></label>

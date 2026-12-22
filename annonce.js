@@ -1,20 +1,23 @@
 /* global SYSTEM, STRICT, TPL_ONE, TPL_MULTI, BUILT, OLD_MIEN */
-import { $, $$, el, icon, toast, pick, go, toCanvas, sheet, keep, drop, kept, onShow } from './lib.js';
+import { $, $$, el, icon, toast, pick, go, toCanvas, sheet, keep, drop, kept, onShow, saveAd, hear } from './lib.js';
+import { DEFAULT, apiKey, model, hasKey, call } from './gemini.js';
+import { chat } from './chat.js';
 import { brief, fix } from './taille.js';
-const DEFAULT = 'gemini-3.5-flash-lite', LS = localStorage;
+const LS = localStorage;
 let photos = [], editing = null, working = false;
-export const apiKey = () => (LS.getItem('remonte_key') || '').trim();
-const model = () => (LS.getItem('remonte_model') || '').trim() || DEFAULT;
 
 // --- photos
 export const add = () => pick(true, f => load(f));
 let turn = 0;
-// swap : une série arrive, elle remplace les photos et l'annonce en cours
-export async function load(files, swap) {
+// série à laquelle appartient l'annonce ; `from` : onglet d'où viennent les photos tant qu'elles ne sont pas enregistrées
+let serie = null, from = null, talk = null;
+// swap : une série arrive, elle remplace les photos et l'annonce en cours ; id et ad : la série et son annonce déjà écrite
+export async function load(files, swap, id, ad) {
   if (swap) {
     if (working) return toast('Encore un instant, l\'annonce s\'écrit');
-    if (photos.length && (last || $('#info').value.trim()) && !confirm('Une annonce est déjà en cours. La remplacer par cette série ?')) return;
-    turn++; reset();
+    if (!serie && photos.length && (last || $('#info').value.trim()) && !confirm('Une annonce est déjà en cours. La remplacer par cette série ?')) return;
+    await save(); turn++; reset(); serie = id || null; from = id ? null : swap;
+    if (ad) { $('#info').value = ad.info || ''; if (ad.last) show({ ...ad.last, titre: ad.title, description: ad.body }, true, true); }
   }
   const me = turn; if (swap !== 'crop') go('annonce');
   for (const f of files) {
@@ -22,24 +25,30 @@ export async function load(files, swap) {
     try { const url = (await toCanvas(f, 1280)).toDataURL('image/jpeg', .82); if (me !== turn) return; photos.push({ url, b64: url.split(',')[1] }); }
     catch { toast('Image illisible'); }
   }
-  draw(); save();
+  draw(); if ($('#adOut').hidden === false) grow(); save();
 }
 // l'annonce en cours reste là quand l'app se ferme
 let last = null;
-const save = () => photos.length ? keep({ id: 'ad', kind: 'ad', ord: 0, photos: photos.map(p => p.url), info: $('#info').value, title: $('#title').value, body: $('#body').value, last }) : drop('ad');
+export const save = () => {
+  if (!photos.length) return drop('ad');
+  const ad = { info: $('#info').value, title: $('#title').value, body: $('#body').value, last }; if (serie && (last || ad.info.trim())) saveAd(serie, ad).catch(() => {});
+  return keep({ id: 'ad', kind: 'ad', ord: 0, photos: photos.map(p => p.url), ...ad, serie, from });
+};
 async function restore() {
-  const [r] = await kept('ad'); if (!r || photos.length) return; photos = r.photos.map(url => ({ url, b64: url.split(',')[1] })); $('#info').value = r.info || '';
+  const [r] = await kept('ad'); if (!r || photos.length) return; photos = r.photos.map(url => ({ url, b64: url.split(',')[1] })); $('#info').value = r.info || ''; serie = r.serie || null; from = r.from || null;
   if (r.last) { show({ ...r.last, titre: r.title, description: r.body }, true, true); } draw();
 }
+// texte modifié depuis la page de la série : l'onglet Annonce suit s'il montre la même
+export function refresh(id, ad) { if (serie !== id) return; $('#title').value = ad.title; $('#body').value = ad.body; save(); }
 function draw() {
   $('#adEmpty').hidden = photos.length > 0; $('#adFull').hidden = !photos.length;
   const s = $('#adStrip'); s.textContent = '';
   photos.forEach((p, i) => s.append(el('div', { class: 'pic' }, el('img', { src: p.url, alt: '' }),
-    el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => { photos.splice(i, 1); draw(); save(); } }, icon('x')))));
+    el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => { photos.splice(i, 1); if (!photos.length) return reset(); draw(); save(); } }, icon('x')))));
   s.append(el('button', { class: 'more', 'aria-label': 'Ajouter des photos', onclick: add }, icon('plus')));
 }
 function reset() {
-  photos = []; ['#info', '#title', '#body'].forEach(i => { $(i).value = ''; });
+  serie = from = null; talk && talk.clear(); photos = []; ['#info', '#title', '#body'].forEach(i => { $(i).value = ''; });
   $('#adErr').hidden = true; $('#adOut').hidden = true; $('#adGo').hidden = false; $$('#adFull details').forEach(d => { d.open = false; }); last = null; draw(); save(); scrollTo(0, 0);
 }
 
@@ -71,38 +80,17 @@ function tplBlock() {
 const PRICE = "\n\nPRIX : propose en plus une fourchette de prix de vente Vinted en euros (prix minimum, prix maximum, prix conseillé) et une raison courte, à partir du type d'article, de la marque si connue, de l'état visible et des prix fournis. Tu n'as pas accès aux prix actuels du marché : reste prudent, ne présente jamais un chiffre comme venant d'une source, et si les infos sont insuffisantes donne une fourchette large en le disant dans la raison. Ne mets pas le prix dans la description.";
 async function write() {
   if (working) return;
-  if (!apiKey()) { $('#key').value = ''; sheet('#settings', true); toast('Ajoute ta clé Gemini pour écrire l\'annonce'); return; }
+  if (!hasKey('écrire l\'annonce')) return;
   working = true; $('#adErr').hidden = true; $$('.write').forEach(b => { b.disabled = true; b.classList.add('busy'); });
   try {
     const info = $('#info').value.trim(), tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
     const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
     parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${$('#info').value.trim() || 'aucune'}\nUn défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + brief(info) + (price ? PRICE : '') + tpl });
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model()) + ':generateContent', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: tpl ? STRICT : SYSTEM }] }, contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000, temperature: tpl ? .2 : .7,
-          responseSchema: { type: 'OBJECT', properties: { ...(price ? { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } } } : {}), public: { type: 'STRING', enum: ['femme', 'homme', 'mixte', 'enfant', 'objet'] }, coupe: { type: 'STRING', enum: ['normale', 'ample', 'sans objet'] }, titre: S, description: S, defauts: A, a_verifier: A }, required: ['public', 'coupe', 'titre', 'description', 'defauts', 'a_verifier'] } }
-      })
-    });
-    const j = await r.json(); if (!r.ok) throw new Error(j.error && j.error.message || 'Erreur ' + r.status);
-    const c = j.candidates && j.candidates[0];
-    if (!c || !c.content) throw new Error('Google a bloqué la réponse (' + (c && c.finishReason || j.promptFeedback && j.promptFeedback.blockReason || 'inconnu') + '). Essaie d\'autres photos.');
-    if (c.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée. Réessaie avec moins de photos.');
-    show(fix(parse(c.content.parts.map(p => p.text || '').join('')), info), price);
+    const o = await call({ system: tpl ? STRICT : SYSTEM, parts, max: 8000, temperature: tpl ? .2 : .7,
+      props: { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } }, public: { type: 'STRING', enum: ['femme', 'homme', 'mixte', 'enfant', 'objet'] }, coupe: { type: 'STRING', enum: ['normale', 'ample', 'sans objet'] }, titre: S, description: S, defauts: A, a_verifier: A }, required: ['public', 'coupe', 'titre', 'description', 'defauts', 'a_verifier'] });
+    show(fix(o, info), price);
   } catch (e) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; }
   working = false; $$('.write').forEach(b => { b.disabled = false; b.classList.remove('busy'); });
-}
-function parse(txt) {
-  const m = txt.match(/\{[\s\S]*\}/); if (!m) throw new Error('Réponse illisible. Réessaie.');
-  try { return JSON.parse(m[0]); } catch {}
-  let out = '', str = false, esc = false; // retours à la ligne bruts dans les textes
-  for (const ch of m[0]) {
-    if (!str) { out += ch; if (ch === '"') str = true; continue; }
-    if (esc) { out += ch; esc = false; } else if (ch === '\\') { out += ch; esc = true; } else if (ch === '"') { out += ch; str = false; }
-    else out += ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\t' ? '\\t' : ch;
-  }
-  try { return JSON.parse(out); } catch { throw new Error('Réponse mal formée. Réessaie.'); }
 }
 function show(o, price, quiet) {
   last = { prix: o.prix, defauts: o.defauts, a_verifier: o.a_verifier };
@@ -115,7 +103,28 @@ function show(o, price, quiet) {
 }
 const grow = () => { const b = $('#body'); b.style.height = 'auto'; b.style.height = Math.max(b.scrollHeight, 40) + 4 + 'px'; };
 
+// --- chat : la vendeuse demande une réécriture, seul ce qu'elle demande change
+const EDIT = `Tu modifies une annonce Vinted déjà écrite, à la demande de la vendeuse.
+- Applique uniquement sa demande. Garde mot pour mot le reste, ainsi que la mise en page, les puces et les retours à la ligne.
+- N'invente jamais un fait : marque, matière, mesure, état, authenticité. Si la demande en exige un que tu n'as pas, laisse le texte et pose la question dans reponse.
+- Ne retire ni n'adoucis jamais un défaut signalé. S'il faut le faire pour répondre à la demande, refuse et dis pourquoi dans reponse.
+- N'écris pas de prix dans le titre ni la description.
+- Si la vendeuse pose seulement une question, réponds dans reponse et rends titre et description inchangés.
+- reponse : une ou deux phrases simples, en tutoyant, qui disent ce qui a changé.`;
+async function rewrite(text, past) {
+  if (working) throw new Error('Encore un instant, l\'annonce s\'écrit');
+  const me = turn, t0 = $('#title').value, b0 = $('#body').value, S = { type: 'STRING' }, d = last && last.defauts || [];
+  const o = await call({ system: EDIT, temperature: .3, max: 5000, props: { reponse: S, titre: S, description: S }, required: ['reponse', 'titre', 'description'], parts: [...photos.slice(0, 4).map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } })),
+    { text: `Infos de la vendeuse : ${$('#info').value.trim() || 'aucune'}\nDéfauts signalés : ${d.length ? d.join(' ; ') : 'aucun'}\nTitre actuel : ${t0}\nDescription actuelle :\n${b0}\n--- fin de la description ---\nÉchanges précédents : ${JSON.stringify(past)}\nDemande : ${text}` }] });
+  if (me !== turn || !photos.length) throw new Error('L\'annonce a changé entre-temps, redemande.');
+  if ($('#title').value !== t0 || $('#body').value !== b0) throw new Error('Tu as modifié le texte pendant ma réponse, je n\'y ai pas touché. Redemande.');
+  const put = (t, b) => { $('#title').value = t; $('#body').value = b; grow(); return save(); }, t1 = (o.titre || '').trim() || t0, b1 = (o.description || '').trim() || b0, same = t1 === t0 && b1 === b0.trim();
+  if (!same) await put(t1, b1); return { text: o.reponse || (same ? 'Je n\'ai rien changé.' : 'C\'est fait.'), undo: same ? null : () => { if (me !== turn) throw new Error('Cette annonce n\'est plus ouverte.'); return put(t0, b0); } };
+}
+
 export function init() {
+  talk = chat($('#adChat'), { title: 'Modifier le texte', hint: 'Plus court, sans emoji…', send: rewrite });
+  hear('serie', e => { if (!serie && from === e.from && photos.length) { serie = e.id; from = null; save(); } }); hear('detache', e => { if (from === e.from) from = null; });
   $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = reset; $$('.write').forEach(b => { b.onclick = write; }); $('#body').oninput = grow; ['#info', '#title', '#body'].forEach(i => $(i).addEventListener('change', save)); onShow('annonce', grow);
   $$('[data-copy]').forEach(b => { b.onclick = async () => { const f = $(b.dataset.copy); try { await navigator.clipboard.writeText(f.value); toast('Copié'); } catch { f.focus(); f.select(); toast('Texte sélectionné : touche Copier'); } }; });
   $('#tplEdit').onclick = () => openTpl(picked());
