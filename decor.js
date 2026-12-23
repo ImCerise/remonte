@@ -1,7 +1,7 @@
 import { $, $$, el, icon, toast, share, stamp, saveSeries, newSeries, linkSeries, seriesOf, mark as note, safe, rescue, keep, drop, kept, copyOf, onShow, pick, go, store, canvas, toCanvas, toBlob, sheet } from './lib.js';
 import * as vue from './vue.js';
 import { fuse } from './fusion.js';
-import { wall } from './mur.js';
+import { wall, corner } from './mur.js';
 import { call, imageOf } from './gemini.js';
 import { chat } from './chat.js';
 import { recipe, paint } from './atelier.js';
@@ -55,7 +55,45 @@ function around(src, c) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, k = keep[i] && !(limb && limb[i]), v = c[Math.min(N - 1, y * N / h | 0) * N + Math.min(N - 1, x * N / w | 0)]; if (k) art++; if (v > 200 && !keep[i]) miss++; if (v < 40 && k) more++; if (y > h * .3 && (x < w * .04 || x > w * .96 || y > h * .96)) { n++; edge += k; } }
   return vague < c.length * .1 && edge < n * .15 && miss < art * .05 && more < art * .15;
 }
-async function cut(src, nets, how) {
+// second avis sur l'emplacement du mur : 255 = à garder, 0 = mur. Rien si le modèle est indisponible (hors réseau)
+let jury = null, rest = 0;
+async function judge(src) {
+  const w = 384, h = 512, c = canvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h); clearTimeout(rest);
+  const m = await new Promise(ok => { try { jury = jury || new Worker('juge.js'); const t = setTimeout(() => ok(null), 45000), end = v => { clearTimeout(t); ok(v); }; jury.onmessage = e => end(e.data.m || null); jury.onerror = () => end(null); jury.postMessage({ px: x.getImageData(0, 0, w, h).data }); } catch { ok(null); } });
+  if (!m) { jury && jury.terminate(); jury = null; return null; } rest = setTimeout(() => { jury && jury.terminate(); jury = null; }, 20000);
+  const d = x.createImageData(w, h); for (let i = 0; i < m.length; i++) d.data[i * 4 + 3] = 255 * (1 - m[i]); x.putImageData(d, 0, 0);
+  const g = grab(y => { y.imageSmoothingQuality = 'high'; y.drawImage(c, 0, 0, N, N); }), o = new Uint8ClampedArray(N * N); for (let i = 0; i < o.length; i++) o[i] = g[i * 4 + 3]; return o;
+}
+// part de la photo où un résultat contredit le second avis, là où celui-ci est sûr de lui
+function clash(m, j) {
+  let bad = 0; if (!m) { for (let i = 0; i < j.length; i += 5) bad += j[i] < 25; return bad * 5 / j.length; } const { w, h, keep } = m;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = j[Math.min(N - 1, (y + .5) * N / h | 0) * N + Math.min(N - 1, (x + .5) * N / w | 0)]; if (v < 25 ? keep[y * w + x] > .5 : v > 230 && keep[y * w + x] <= .5) bad++; } return bad / (w * h);
+}
+// restes de vieux mur : une petite zone claire et sans couleur, d'un seul tenant, que le second avis voit comme du mur et qui tranche avec ce qui l'entoure
+function leftover(src, m, j) {
+  const { w, h, keep, limb } = m, n = w * h, c = canvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data;
+  const J = new Uint8Array(n), L = new Float32Array(n), S = new Float32Array(n), done = new Uint8Array(n), mid = v => v.sort((a, b) => a - b)[v.length >> 1]; let any = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0, t = 0; for (let v = Math.max(0, y - 1); v <= Math.min(h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(w - 1, x + 1); u++) { const k = (v * w + u) * 4; r += d[k]; g += d[k + 1]; b += d[k + 2]; t++; } r /= t; g /= t; b /= t;
+    const i = y * w + x, M = Math.max(r, g, b); L[i] = .3 * r + .59 * g + .11 * b; S[i] = (M - Math.min(r, g, b)) / (M + 20); J[i] = j[Math.min(N - 1, (y + .5) * N / h | 0) * N + Math.min(N - 1, (x + .5) * N / w | 0)];
+  }
+  const near = (i, f) => { const X = i % w; if (X) f(i - 1); if (X < w - 1) f(i + 1); if (i >= w) f(i - w); if (i + w < n) f(i + w); };
+  for (let s = 0; s < n; s++) if (!done[s] && keep[s] > .5 && !(limb && limb[s] > .3) && J[s] < 90 && S[s] < .12 && L[s] > 110) {
+    const px = [s]; done[s] = 1; let sum = 0; for (let q = 0; q < px.length; q++) { const p = px[q]; sum += L[p]; const mean = sum / (q + 1); near(p, k => { if (!done[k] && keep[k] > .3 && !(limb && limb[k] > .3) && S[k] < .15 && Math.abs(L[k] - L[p]) < 14 && Math.abs(L[k] - mean) < 34) { done[k] = 1; px.push(k); } }); }
+    if (px.length < 60 || px.length > n * .0045) continue; /* une doublure claire est plus grande */ let wall = 0; for (const p of px) wall += J[p] < 128; if (wall < px.length * .5) continue;
+    const on = new Set(px), ring = new Set(); let edge = px; for (let t = 0; t < 5; t++) { const next = []; for (const p of edge) near(p, k => { if (!on.has(k) && !ring.has(k) && keep[k] > .3) { ring.add(k); next.push(k); } }); edge = next; }
+    const far = [...ring]; if (!far.length) continue; const l = mid(px.map(p => L[p])), sd = mid(far.map(p => S[p])) - mid(px.map(p => S[p])), ld = l - mid(far.map(p => L[p])); if (ld < 110 && sd < .28) continue;
+    let skin = px; for (const p of px) keep[p] = 0; for (let t = 0; t < 2; t++) { const next = []; for (const p of skin) near(p, k => { if (keep[k] > 0 && !on.has(k) && L[k] > l - 60 && S[k] < .3) { keep[k] = 0; on.add(k); next.push(k); } }); skin = next; } any++;
+  }
+  // morceau de mur pris avec la branche : lisse, alors que le bois a du grain
+  if (limb) { const seen = new Uint8Array(n); for (let s = 0; s < n; s++) if (!seen[s] && limb[s] > .5 && J[s] < 40 && S[s] < .2) {
+    const px = [s]; seen[s] = 1; let lum = 0; for (let q = 0; q < px.length; q++) { const p = px[q]; near(p, k => { if (!seen[k] && limb[k] > .1 && J[k] < 60 && S[k] < .22 && Math.abs(L[k] - L[p]) < 5) { seen[k] = 1; px.push(k); } }); }
+    if (px.length < 700) continue; let rough = 0; for (const p of px) if (p >= w && p + w < n) rough += Math.abs(2 * L[p] - L[p - w] - L[p + w]); rough /= px.length; if (rough > 1.6) continue;
+    for (const p of px) { keep[p] = limb[p] = 0; near(p, k => { if (J[k] < 60) keep[k] = limb[k] = 0; }); } any++;
+  } }
+  return any;
+}
+async function cut(src, nets, how, had) { // had : un mur avait été trouvé la dernière fois
   const px = grab(x => x.drawImage(src, 0, 0, N, N)), a = nets ? nets[0].slice() : await look(src, edgeColor(px), .18);
   let again = false; if ((!nets || how) && rim(a) > .9) { // on recommence sans marge ; gardé seulement si un vrai mur apparaît derrière (un gros plan de tissu reste entier)
     const c = await look(src, edgeColor(px), 0, Math.max(0, (src.height / src.width - 1) / 2)); if (around(src, c)) { a.set(c); nets = null; again = true; }
@@ -74,7 +112,14 @@ async function cut(src, nets, how) {
     const ch = [[], [], []]; for (let i = 0; i < a.length; i += 37) if (a[i] < 8) for (let k = 0; k < 3; k++) ch[k].push(px[i * 4 + k]);
     if (ch[0].length > 200) { const b = nets ? nets[1].slice() : await look(src, ch.map(c => c.sort((p, q) => p - q)[c.length >> 1]), .1); two = b.slice(); const wob = b.reduce((n, v) => n + (v > 60 && v < 195), 0); if (wob < b.length * .075) { a.set(b); lo = .4; hi = .65; } else { vague = true; for (let i = 0; i < a.length; i++) if (b[i] > 190) a[i] = Math.max(a[i], b[i]); } } // second avis hésitant : on garde le premier, complété par ce dont le second est sûr
   }
-  const mur = wall(src, one, two, how);
+  let mur = wall(src, one, two, how) || (nets && !how && had ? corner(src, one) : null), pair = null; const j = nets && !how ? null : await judge(src);
+  if (j) { // le mur a été franchement mal vu, ou pas vu du tout : on repart du second avis. Un petit coin doit être vu par les deux, sauf si on a demandé un nouvel essai
+    const e = clash(mur, j), big = e > .08; if (mur ? big : e > .004) {
+      let m = big ? wall(src, j, j, how) : null; if (!m && !mur) { let t = 0, yes = 0; for (let i = 0; i < j.length; i += 3) if (j[i] < 25) { t++; yes += Math.min(one[i], two[i]) < 90; } if (how || yes > t * .7) m = corner(src, j); }
+      const f = m ? clash(m, j) : 1; if (f < e * .6) { mur = m; a.set(j); pair = [j, j]; vague = false; }
+    }
+  }
+  if (mur && j) leftover(src, mur, j);
   const sure = gray(mur ? new Uint8ClampedArray(a.length).fill(255) : a), body = vague && solid(a), raw = a.slice();
   for (let i = 0; i < a.length; i++) { const t = Math.min(1, Math.max(0, (a[i] / 255 - lo) / (hi - lo))); a[i] = Math.max(255 * t * t * (3 - 2 * t), body ? body[i] : 0); }
   clean(a); plug(a, raw);
@@ -96,7 +141,7 @@ async function cut(src, nets, how) {
   // haut de l'article au centre (crochet du cintre)
   let hx = 0, hc = 0; for (let y = top; y < Math.min(N, top + 12); y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128 && !crumb[(y >> 2) * 256 + (x >> 2)] && !(lb && lb[(y * N + x) * 4 + 3] > 60)) { hx += x; hc++; }
   const full = canvas(src.width, src.height), fx = full.getContext('2d'); fx.imageSmoothingQuality = 'high'; fx.drawImage(gray(a), 0, 0, full.width, full.height);
-  return { nets: nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur || lone, limb: mur && mur.limb && flat(mur.limb, mur), front: mur && mur.front ? flat(mur.front, mur) : null, box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12, side: tilt < -.22 ? 'gauche' : tilt > .22 ? 'droite' : '' };
+  return { nets: pair || nets || [one, two], ...fuse(src, full, sure, mur && mur.wire && flat(mur.thin, mur)), flat: !!mur || lone, limb: mur && mur.limb && flat(mur.limb, mur), front: mur && mur.front ? flat(mur.front, mur) : null, box: { t: top / N, b: bot / N, l: left / N, r: right / N, hx: hc ? hx / hc / N : .5 }, close: bT > 6 * N * .22 || bB > 6 * N * .22, hung: side > 6 * 12, side: tilt < -.22 ? 'gauche' : tilt > .22 ? 'droite' : '' };
 }
 function specks(a) {
   const S = 256, on = new Uint8Array(S * S), id = new Int32Array(S * S), out = new Uint8Array(S * S), q = new Int32Array(S * S), size = [0]; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (a[y * N + x] > 128) on[(y >> 2) * S + (x >> 2)] = 1;
@@ -264,7 +309,7 @@ async function ensure(it) {
   hot = [it, ...hot.filter(i => i !== it && items.includes(i))];
   if (!it.src) { it.src = await toCanvas(it.f, 1600); if (it.trim || !it.png) { it.src = trimEdges(it.src); it.trim = true; } }
   if (!it.mask) {
-    const nets = it.png && await Promise.all(it.png.map(unpack)), res = await cut(it.src, nets && (nets[1] ? nets : [nets[0], nets[0]]), it.how).catch(e => { if (scene !== 'photo') throw e; }); if (!res) return; // « Embellir » marche aussi sans réseau
+    const nets = it.png && await Promise.all(it.png.map(unpack)), res = await cut(it.src, nets && (nets[1] ? nets : [nets[0], nets[0]]), it.how, it.flat).catch(e => { if (scene !== 'photo') throw e; }); if (!res) return; // « Embellir » marche aussi sans réseau
     const { nets: got, ...r } = res; Object.assign(it, r); it.plain = null; it.base = it.mask; it.art = null;
     if (!it.png) it.png = await Promise.all((got[1] === got[0] ? [got[0]] : got).map(pack));
     if (!it.mode) place(it, it.close || it.hung ? 'origine' : 'pend');

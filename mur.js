@@ -18,6 +18,7 @@ function regions(on, w, h, diag) {
 const median = (px, f) => { const t = []; for (let i = 0, s = Math.max(1, px.length >> 9); i < px.length; i += s) t.push(f(px[i])); return t.sort((a, b) => a - b)[t.length >> 1]; };
 // a, b : les deux analyses de l'article (0 à 255, 1024 × 1024). Rend null si la photo n'a pas de mur uni.
 // how : 1 seconde passe plus stricte sur les contours (bouton Régénérer)
+export const corner = (src, j) => find(src, j, j, false, false, true); // petits coins de mur déjà localisés par deux avis
 export const wall = (src, a, b, how = 0) => { const m = find(src, a, b, false, how === 1) || find(src, a, b, true, how === 1); if (m && !astray(m)) return m; const c = corners(src); return !c ? m :  find(src, c, c, false, how === 1, true) || m; };
 // un vrai mur touche presque toujours le haut ou les côtés de la photo ; sinon c'est sans doute une doublure ou un tissu uni
 function astray({ keep, w, h }) { let n = 0, t = 0; const see = i => { t++; if (keep[i] < .5) n++; }; for (let y = 0; y < 8; y++) for (let x = 0; x < w; x++) see(y * w + x); return n < t * .05; }
