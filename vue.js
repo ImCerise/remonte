@@ -1,4 +1,4 @@
-// Visionneuse plein écran : zoomer à deux doigts, glisser d'une photo à l'autre. Les retouches se branchent dessus par `tool`.
+// Visionneuse plein écran : zoomer à deux doigts, glisser d'une photo à l'autre.
 import { $ } from './lib.js';
 let V = null, v = { s: 1, x: 0, y: 0 }, pts = new Map(), g = null, tap = null, seq = 0;
 const cv = () => $('#vCanvas'), clamp = (a, lo, hi) => Math.min(hi, Math.max(lo, a));
@@ -15,27 +15,24 @@ async function show(i, dir = 0) {
 }
 export const step = d => { if (V && V.at + d >= 0 && V.at + d < V.count()) show(V.at + d, d); else paint(0, true); };
 export const opened = () => !!V;
-// get(i) : image à montrer ; onAt(i) : photo affichée ; tool : { on(), down(p), move(p), up(), cancel() } ; edit : affiche le volet Retoucher
-export function view(o) { V = o; $('#viewer').hidden = false; $('#vEdit').hidden = $('#vOrig').hidden = $('#vAgain').hidden = !o.edit; $('#vTray').hidden = true; document.documentElement.classList.add('lock'); return show(o.at || 0); }
+// get(i) : image à montrer ; onAt(i) : photo affichée
+export function view(o) { V = o; $('#viewer').hidden = false; document.documentElement.classList.add('lock'); return show(o.at || 0); }
 export function close() { const o = V; V = null; seq++; pts.clear(); g = null; $('#viewer').hidden = true; document.documentElement.classList.remove('lock'); o && o.onClose && o.onClose(); }
-const spot = e => { const r = cv().getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
 export function init() {
-  const st = $('#vStage'), two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }, tooling = () => V && V.tool && V.tool.on();
+  const st = $('#vStage'), two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   st.onpointerdown = e => {
     if (!V) return; try { st.setPointerCapture(e.pointerId); } catch {} pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2) { if (g && g.k === 'tool') V.tool.cancel(); g = { k: 'pinch', ...two(), s: v.s }; tap = null; }
-    else if (pts.size === 1) { g = tooling() ? { k: 'tool' } : { k: 'pan', x: e.clientX, y: e.clientY, vx: v.x, vy: v.y, moved: 0 }; if (g.k === 'tool') V.tool.down(spot(e), v.s); }
+    if (pts.size === 2) { g = { k: 'pinch', ...two(), s: v.s }; tap = null; }
+    else if (pts.size === 1) { g = { k: 'pan', x: e.clientX, y: e.clientY, vx: v.x, vy: v.y, moved: 0 }; }
   };
   st.onpointermove = e => {
     if (!V || !pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (g.k === 'pinch' && pts.size === 2) { const t = two(); zoom(g.s * t.d / g.d, t.x, t.y); v.x += t.x - g.x; v.y += t.y - g.y; g.x = t.x; g.y = t.y; limit(); paint(); }
-    else if (g.k === 'tool') V.tool.move(spot(e));
     else if (g.k === 'pan') { const dx = e.clientX - g.x, dy = e.clientY - g.y; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); g.dx = dx; if (v.s > 1.01) { v.x = g.vx + dx; v.y = g.vy + dy; limit(); paint(); } else paint(dx); }
   };
   const up = e => {
     if (!pts.delete(e.pointerId) || !V || !g) return;
     if (g.k === 'pinch') { if (v.s < 1.04) fit(); g = null; return; }
-    if (g.k === 'tool') { V.tool.up(); g = null; return; }
     const { moved, dx = 0 } = g; g = null; if (e.type === 'pointercancel') { paint(0, true); return; }
     if (moved < 9) { const now = Date.now(); if (tap && now - tap.t < 320 && Math.hypot(tap.x - e.clientX, tap.y - e.clientY) < 40) { tap = null; if (v.s > 1.01) fit(); else { zoom(2.6, e.clientX, e.clientY); limit(); paint(0, true); } } else tap = { t: now, x: e.clientX, y: e.clientY }; return; }
     if (v.s <= 1.01) Math.abs(dx) > 55 ? step(dx < 0 ? 1 : -1) : paint(0, true);

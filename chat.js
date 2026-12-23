@@ -11,10 +11,10 @@ export function chat(box, { title, hint, send, close, waiting = 'Un instant…' 
     busy = true; go.disabled = true; if (field.value.trim() === t) field.value = ''; fit(); log.querySelectorAll('.undo').forEach(b => b.remove()); if (!other) say('me', t);
     const wait = say('bot wait', waiting), was = past; wait.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     try {
-      const r = await (other ? other.run : send)(t, past.slice(-6)); wait.remove(); if (was === past) past.push({ moi: t, reponse: r.text });
+      const r = await (other ? other.run : send)(t, past.slice(-6)); wait.remove(); if (was !== past) { busy = false; go.disabled = false; return; } past.push({ moi: t, reponse: r.text });
       const m = say('bot', r.text); if (r.undo) { const b = el('button', { class: 'undo', type: 'button', onclick: async () => { b.disabled = true; try { await r.undo(); b.remove(); say('bot', 'Annulé.'); past.push({ moi: 'Annule', reponse: 'Annulé.' }); } catch (e) { b.disabled = false; say('bot bad', e.message); } } }, 'Annuler'); m.append(b); }
       m.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    } catch (e) { wait.remove(); const m = say('bot bad', e.message || 'Réessaie.'); if (e.other) m.append(el('button', { class: 'undo', type: 'button', onclick: () => run(null, { text: t, run: e.other.run }) }, e.other.label)); if (!field.value) { field.value = t; fit(); } }
+    } catch (e) { wait.remove(); if (was !== past) { busy = false; go.disabled = false; return; } const m = say('bot bad', e.message || 'Réessaie.'); if (e.other) m.append(el('button', { class: 'undo', type: 'button', onclick: () => run(null, { text: t, run: e.other.run }) }, e.other.label)); if (!field.value) { field.value = t; fit(); } }
     busy = false; go.disabled = false;
   }
   field.oninput = fit; go.onclick = () => run(); field.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); } };

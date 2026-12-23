@@ -1,5 +1,5 @@
 // Étiquettes photographiées : ce que l'IA y lit, puis les cases que cela remplit
-import { call } from './gemini.js';
+import { call, inline } from './gemini.js';
 import { plain } from './trous.js';
 const S = { type: 'STRING' };
 export const SHAPE = { type: 'OBJECT', properties: { taille: S, matiere: S, marque: S, pays: S }, required: ['taille', 'matiere', 'marque', 'pays'] };
@@ -11,7 +11,7 @@ export const RULE = `ÉTIQUETTES : une ou plusieurs photos peuvent montrer une �
 export const USE = `\n\n${RULE}\nCe que tu lis sur une étiquette est une information sûre : écris-la dans l'annonce à la place de « [à compléter] ». Si la vendeuse a donné une autre valeur, la sienne passe avant, et tu signales la différence dans "a_verifier". Ne décris pas la photo de l'étiquette.`;
 const KEYS = ['taille', 'matiere', 'marque', 'pays'], NAMES = { taille: 'Taille', matiere: 'Matière', marque: 'Marque', pays: 'Fabriqué en' };
 export const clean = e => Object.fromEntries(KEYS.map(k => [k, String(e && e[k] || '').replace(/[[\]\n]+/g, ' ').trim()]).filter(([, v]) => v && !/^(?:aucune?|inconnue?|illisible|non (?:lisible|visible|indiquee?|precisee?)|n\/?a|null|-+|\?+)\.?$/.test(plain(v))));
-export const read = async photos => clean((await call({ system: `Tu lis des étiquettes de vêtements sur des photos.\n${RULE}`, temperature: 0, max: 1500, props: { etiquette: SHAPE }, required: ['etiquette'], parts: [...photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } })), { text: 'Lis les étiquettes visibles.' }] })).etiquette);
+export const read = async photos => clean((await call({ system: `Tu lis des étiquettes de vêtements sur des photos.\n${RULE}`, temperature: 0, max: 6000, props: { etiquette: SHAPE }, required: ['etiquette'], parts: [...await Promise.all(photos.map(p => inline(p.blob))), { text: 'Lis les étiquettes visibles.' }] })).etiquette);
 // valeur lue pour une case, d'après son nom
 export const valueFor = (e, key) => e[key === 'taille' ? 'taille' : /matiere|composition|tissu/.test(key) ? 'matiere' : /^marque/.test(key) ? 'marque' : /pays|fabri|made in/.test(key) ? 'pays' : ''] || '';
 // les pourcentages d'une composition font 100 par partie : sinon un chiffre a été mal lu

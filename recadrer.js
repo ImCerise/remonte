@@ -1,73 +1,105 @@
-import { $, el, icon, toast, share, stamp, saveSeries, newSeries, linkSeries, seriesOf, mark, safe, rescue, keep, drop, kept, copyOf, pick, go, canvas, toBlob } from './lib.js';
+import { $, el, icon, toast, share, stamp, keep, drop, kept, copyOf, pick, go, canvas, toBlob, newId, newPid, openSeries, seriesCard, patchSeries, setOff, hear, tell } from './lib.js';
+import { choose } from './choisir.js';
 import { detectViewerRect } from './crop.js';
-let items = [], n = 0;
-const detect = it => {
-  const c = canvas(it.w, it.h), x = c.getContext('2d', { willReadFrequently: true });
-  x.drawImage(it.bmp, 0, 0); return detectViewerRect(x.getImageData(0, 0, it.w, it.h).data, it.w, it.h);
+const KEY = 'remonte_serie_crop';
+let items = [], n = 0, sid = +localStorage.getItem(KEY) || 0, turn = 0; // sid : série où se rangent les photos de l'onglet
+const setSid = id => { sid = id; id ? localStorage.setItem(KEY, id) : localStorage.removeItem(KEY); };
+const detect = (bmp, w, h) => {
+  const c = canvas(w, h), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(bmp, 0, 0); const r = detectViewerRect(x.getImageData(0, 0, w, h).data, w, h); c.width = 0; return r;
 };
-const render = it => {
-  const r = it.rect, c = canvas(r.w, r.h);
-  c.getContext('2d').drawImage(it.bmp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); return toBlob(c);
-};
-const save = it => keep({ id: 'crop' + it.id, kind: 'crop', ord: it.id, f: it.f, rect: it.rect, check: it.check });
-const remove = it => { items = items.filter(i => i !== it); drop('crop' + it.id); draw(); };
+// une photo n'est décodée que le temps de s'en servir : toutes ouvertes à la fois, elles saturent la mémoire de l'iPhone
+const using = async (it, f) => { const b = await createImageBitmap(it.f); try { return await f(b); } finally { b.close && b.close(); } };
+const cut = async (it, bmp) => { const r = it.rect, c = canvas(r.w, r.h); c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); try { return await toBlob(c); } finally { c.width = 0; } };
+// `out` : photo recadrée prête d'avance, l'iPhone refuse un partage qui démarre trop tard après le toucher
+const ready1 = async (it, bmp) => { const r = it.rect, o = it.check ? null : await cut(it, bmp); if (it.rect === r) it.out = o; };
+const mini = (it, bmp) => { const r = it.rect, k = Math.min(1, 520 / Math.max(r.w, r.h)), c = canvas(r.w * k, r.h * k); c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height); if (it.mini) it.mini.width = 0; it.mini = c; };
+const render = async it => it.out || using(it, b => cut(it, b));
+// --- enregistrement automatique : chaque photo ajoutée ou recadrée va d'elle-même dans la série
+const sig = it => JSON.stringify(it.rect) + !!it.check, whole = it => !it.check && !it.rect.x && !it.rect.y && it.rect.w === it.w && it.rect.h === it.h;
+const save = it => keep({ id: 'crop' + it.id, kind: 'crop', ord: it.id, f: it.f, rect: it.rect, check: it.check, out: it.out || null, pid: it.pid, own: it.own, saved: it.saved });
+const push = async (list, id) => { const put = [], was = list.map(sig); for (const it of list) put.push({ pid: it.pid, blob: await render(it), crop: whole(it) ? null : { f: it.f, rect: it.rect, check: it.check } }); if (!await patchSeries(id, { put })) return false; list.forEach((it, i) => { it.saved = was[i]; if (items.includes(it)) save(it); }); return true; };
+let timer, chain = Promise.resolve();
+export const flush = () => { clearTimeout(timer); return chain = chain.then(async () => { const list = items.filter(i => i.saved !== sig(i)); if (list.length && sid) await push(list, sid); state(); }).catch(() => {}); };
+const later = () => { state(); clearTimeout(timer); timer = setTimeout(flush, 400); };
+const state = () => { const b = $('#cropSaved'), wait = items.some(i => i.saved !== sig(i)); $('#cropLine').hidden = !items.length; b.replaceChildren(...(wait ? ['Enregistrement…'] : [icon('check'), 'Enregistré dans Articles'])); b.classList.toggle('ok', !wait); };
+// ajoutée ici : elle quitte aussi la série, avec un bouton pour revenir en arrière. Venue de la série : elle y reste.
+function remove(it) {
+  const at = items.indexOf(it), id = sid; items = items.filter(i => i !== it); drop('crop' + it.id); if (!items.length) setSid(0); draw();
+  if (!it.own) return toast('Retirée de l\'onglet. Elle reste dans l\'article.');
+  chain = chain.then(() => patchSeries(id, { del: [it.pid] })).catch(() => {});
+  toast('Photo supprimée', 5000, () => { it.saved = ''; if (sid === id || !items.length) { setSid(id); items.splice(at, 0, it); save(it); draw(); later(); } else chain = chain.then(() => push([it], id)); });
+}
 async function restore() {
-  for (const r of await kept('crop')) try { const bmp = await createImageBitmap(r.f); n = Math.max(n, r.ord); items.push({ id: r.ord, f: r.f, bmp, w: bmp.width, h: bmp.height, rect: r.rect, check: r.check }); } catch { drop(r.id); }
-  items.sort((a, b) => a.id - b.id); draw();
+  const rows = await kept('crop'); let ids = null;
+  if (rows.length && rows.some(r => !r.pid) && sid) { const c = await seriesCard(sid), r = c && await openSeries(sid).catch(() => null); if (r && r.ids.length === rows.length) ids = c.order && c.order.length === rows.length ? rows.map((_, i) => r.ids[c.order.indexOf(i)]) : r.ids; } // onglet enregistré avec la version d'avant
+  if (rows.length && (!sid || rows.some(r => !r.pid) && !ids)) setSid(newId());
+  for (const [i, r] of rows.entries()) try { const it = { id: r.ord, f: r.f, rect: r.rect, check: r.check, out: r.out || null, pid: r.pid || ids && ids[i] || newPid(), own: r.own !== false, saved: r.saved || '' }; await using(it, async b => { it.w = b.width; it.h = b.height; mini(it, b); if (!it.out) await ready1(it, b); }); n = Math.max(n, r.ord); items.push(it); } catch { if (!r.f) drop(r.id); }
+  items.sort((a, b) => a.id - b.id); draw(); if (items.some(i => i.saved !== sig(i))) { items.forEach(save); await flush(); }
 }
 export const add = () => pick(true, f => load(f));
-const sigs = () => items.map(i => i.id + ':' + Object.values(i.rect));
-let turn = 0;
-// from : les photos arrivent d'une série et remplacent celles de l'onglet
-export async function load(files, from, link) {
-  const me = from ? ++turn : turn; go('crop');
-  if (from) {
-    if (items.length && !await safe('crop', sigs(), from) && !await rescue(await Promise.all(items.map(render)))) return;
-    if (me !== turn) return; const old = items; items = []; old.forEach(i => { drop('crop' + i.id); i.bmp.close && i.bmp.close(); }); newSeries('crop'); if (link) linkSeries('crop', link); draw();
-  }
-  for (const f of files) {
-    if (me !== turn) return;
-    try {
-      const bmp = await createImageBitmap(f), it = { id: n = Math.max(n + 1, Date.now()), bmp, w: bmp.width, h: bmp.height };
-      const r = detect(it); it.rect = r || { x: 0, y: 0, w: it.w, h: it.h }; it.check = !r && !from; if (me !== turn) return;
-      items.push(it); draw(); copyOf(f).then(b => { it.f = b; if (items.includes(it)) save(it); });
-    } catch { toast('Image illisible'); }
-  }
-  if (from) mark('crop', sigs(), from);
+// vide l'onglet ; tout est déjà dans la série
+let back = Promise.resolve(); // travail retrouvé à l'ouverture de l'app
+async function empty() { const me = ++turn; await back; await flush(); if (me !== turn) return false; items.forEach(i => drop('crop' + i.id)); items = []; setSid(0); draw(); return true; }
+export async function load(files) {
+  go('crop'); await back; if (!sid) setSid(newId()); const me = turn, id = sid;
+  for (const f of files) try {
+    const it = { id: n = Math.max(n + 1, Date.now()), f: await copyOf(f), pid: newPid(), own: true, saved: '' };
+    await using(it, async b => { it.w = b.width; it.h = b.height; const r = detect(b, it.w, it.h); it.rect = r || { x: 0, y: 0, w: it.w, h: it.h }; it.check = !r; mini(it, b); await ready1(it, b); });
+    if (me !== turn) { await push([it], id); continue; } // on est passé à une autre série : la photo rejoint quand même la sienne
+    await save(it); if (me !== turn) { drop('crop' + it.id); await push([it], id); continue; } items.push(it); draw(); later(); // gardée avant d'être montrée : l'app peut se fermer à tout moment
+  } catch { toast('Image illisible'); }
+}
+// photos choisies d'une série ; leur capture d'origine et leur cadre reviennent avec
+export async function open(id, r, at) {
+  if (!await empty()) return; const me = turn; setSid(id); go('crop');
+  for (const i of at) try {
+    const c = r.crops[r.ids[i]], it = { id: n = Math.max(n + 1, Date.now()), f: c ? c.f : r.blobs[i], pid: r.ids[i], own: false, out: c && c.check ? null : r.blobs[i] };
+    await using(it, b => { it.w = b.width; it.h = b.height; it.rect = c ? c.rect : { x: 0, y: 0, w: it.w, h: it.h }; it.check = !!(c && c.check); mini(it, b); }); if (me !== turn) return;
+    it.saved = sig(it); items.push(it); draw(); save(it);
+  } catch { toast('Image illisible'); }
 }
 function draw() {
   $('#cropEmpty').hidden = items.length > 0; $('#cropFull').hidden = !items.length;
   const g = $('#cropGrid'); g.textContent = '';
   for (const it of items.filter(i => !i.check)) {
-    const k = Math.min(1, 520 / Math.max(it.rect.w, it.rect.h)), c = canvas(it.rect.w * k, it.rect.h * k);
-    c.getContext('2d').drawImage(it.bmp, it.rect.x, it.rect.y, it.rect.w, it.rect.h, 0, 0, c.width, c.height);
     g.append(el('div', { class: 'pic' },
-      el('button', { class: 'open', 'aria-label': 'Ajuster le cadre', onclick: () => edit(it) }, c),
+      el('button', { class: 'open', 'aria-label': 'Ajuster le cadre', onclick: () => edit(it) }, it.mini),
       el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => remove(it) }, icon('x'))));
   }
   const t = todo().length; $('#cropTodo').hidden = !t; $('#cropTodoN').textContent = t + (t > 1 ? ' photos à cadrer' : ' photo à cadrer');
-  $('#cropCount').textContent = items.length || '';
+  $('#cropCount').textContent = items.length || ''; state();
 }
 const todo = () => items.filter(i => i.check);
 const next = () => { const t = todo()[0]; t ? edit(t) : close(); };
-// rien ne part tant qu'une capture n'est pas cadrée
-const ready = (f, tab) => async () => { if (todo().length) { next(); toast('Cadre d\'abord cette photo'); return; } if (tab) { go(tab); toast('Transfert des photos'); } await f(await Promise.all(items.map(render))); };
-export function init({ toDecor, toAd }) {
+// photos choisies, si elles sont toutes cadrées
+async function chosen(title, action, max) {
+  const all = [...items], id = sid, c = await seriesCard(id), off = new Set(c && c.off || []), at = all.length > 1 ? await choose({ title, action, max, blobs: all.map(i => i.out || i.f), on: i => !off.has(all[i].pid) }) : [0]; if (!at) return null;
+  if (all.length > 1) { const mine = new Set(all.map(i => i.pid)); at.forEach(i => mine.delete(all[i].pid)); const list = [...[...off].filter(p => !all.some(i => i.pid === p)), ...mine]; flush().then(() => setOff(id, list)); // sans attendre : l'iPhone n'ouvre le partage que juste après le toucher
+  }
+  const got = at.map(i => all[i]), t = got.find(i => i.check); if (t) { edit(t); toast('Cadre d\'abord cette photo'); return null; } return got;
+}
+// photos supprimées depuis la page de la série
+export const forget = pids => { const bad = items.filter(i => pids.includes(i.pid)); if (!bad.length) return; bad.forEach(i => drop('crop' + i.id)); items = items.filter(i => !bad.includes(i)); if (!items.length) setSid(0); draw(); };
+export function init({ toAd }) {
   $('#cropAdd').onclick = $('#cropMore').onclick = add;
-  $('#cropClear').onclick = () => { if (!confirm('Retirer toutes ces photos ? Tes séries enregistrées restent.')) return; items.forEach(i => drop('crop' + i.id)); items = []; newSeries('crop'); draw(); };
-  $('#cropFrame').onclick = next;
-  $('#cropSave').onclick = ready(async b => { const s = saveSeries(b, 'crop'); await share(b, 'remonte_' + stamp()); if (await s) { mark('crop', sigs(), seriesOf('crop')); toast('Gardé dans Séries'); } });
-  $('#cropDecor').onclick = ready(b => toDecor(b, 'crop' + items.map(i => i.id)), 'decor');
-  $('#cropAd').onclick = ready(b => toAd(b, 'crop'), 'annonce');
+  $('#cropNew').onclick = async () => { if (await empty()) toast('Article gardé. Tu peux en commencer un autre.'); };
+  $('#cropFrame').onclick = next; $('#cropSaved').onclick = async () => { await flush(); if (sid) tell('open', sid); };
+  $('#cropShare').onclick = async () => { const g = await chosen('Partager', 'Partager', Infinity); if (g) { const b = []; for (const i of g) b.push(await render(i)); share(b, 'remonte_' + stamp()); } };
+  $('#cropAd').onclick = async () => { const g = await chosen('Vers Annonce', 'Envoyer', 12); if (!g) return; const id = sid, b = []; for (const i of g) b.push(await render(i)); await flush(); toAd(id, b, g.map(i => i.pid)); };
+  hear('drop', id => { if (id !== sid) return; turn++; items.forEach(i => drop('crop' + i.id)); items = []; setSid(0); draw(); });
   $('#edCancel').onclick = close;
-  $('#edDrop').onclick = () => { const w = E.it.check; remove(E.it); w ? next() : close(); };
-  $('#edAuto').onclick = () => { const r = detect(E.it); r ? (E.r = r, paint()) : toast('Aucun cadre trouvé sur cette image'); };
-  $('#edDone').onclick = () => {
+  $('#edDrop').onclick = () => { if (!E.it) return; const w = E.it.check; remove(E.it); w ? next() : close(); };
+  $('#edAuto').onclick = () => { if (!E.bmp) return; const r = detect(E.bmp, E.it.w, E.it.h); r ? (E.r = r, paint()) : toast('Aucun cadre trouvé sur cette image'); };
+  $('#edDone').onclick = async () => {
+    const b = $('#edDone'); if (b.disabled || !E.it) return; b.disabled = true; try { await framed(); } catch { toast('Cadre non enregistré, réessaie'); } b.disabled = false;
+  };
+  const framed = async () => {
     const { it, r } = E, was = it.check, same = it.check ? items.filter(i => i !== it && i.check && i.w === it.w && i.h === it.h) : [];
-    it.rect = r; it.check = false;
-    if (same.length && confirm(`Appliquer ce cadre aux ${same.length} autres photos à ajuster ?`)) same.forEach(i => { i.rect = { ...r }; i.check = false; save(i); });
-    save(it);
-    draw(); was ? next() : close();
+    it.rect = r; it.check = false; it.out = null;
+    if (same.length && confirm(`Appliquer ce cadre aux ${same.length} autres photos à ajuster ?`)) for (const i of same) { i.rect = { ...r }; i.check = false; i.out = null; await using(i, async b => { mini(i, b); await ready1(i, b); }); save(i); }
+    await using(it, async b => { mini(it, b); await ready1(it, b); }); save(it);
+    draw(); later(); was ? next() : close();
   };
   const cv = $('#edCanvas');
   cv.onpointerdown = e => {
@@ -86,21 +118,24 @@ export function init({ toDecor, toAd }) {
     E.r = { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) }; paint();
   };
   cv.onpointerup = cv.onpointercancel = () => { E.drag = null; };
-  restore();
+  return back = restore().catch(() => {});
 }
 // --- cadre à la main
 const E = {};
 const pt = e => { const b = $('#edCanvas').getBoundingClientRect(); return { x: (e.clientX - b.left) / E.s, y: (e.clientY - b.top) / E.s }; };
-const close = () => { $('#cropEditor').hidden = true; };
-function edit(it) {
-  $('#cropEditor').hidden = false; const left = it.check ? todo().length : 0; $('#edLeft').textContent = left > 1 ? 'encore ' + left : '';
+const shut = () => { if (E.bmp) { E.bmp.close && E.bmp.close(); E.bmp = null; } }, close = () => { E.it = null; $('#cropEditor').hidden = true; shut(); };
+async function edit(it) {
+  shut(); $('#cropEditor').hidden = false; const left = it.check ? todo().length : 0; $('#edLeft').textContent = left > 1 ? 'encore ' + left : '';
   E.it = it; E.r = { ...it.rect }; E.s = Math.min((innerWidth - 32) / it.w, (innerHeight - 230) / it.h); E.d = Math.min(devicePixelRatio || 1, 3);
-  const c = $('#edCanvas'); c.width = it.w * E.s * E.d; c.height = it.h * E.s * E.d; c.style.width = it.w * E.s + 'px'; c.style.height = it.h * E.s + 'px'; paint();
+  const c = $('#edCanvas'); c.width = it.w * E.s * E.d; c.height = it.h * E.s * E.d; c.style.width = it.w * E.s + 'px'; c.style.height = it.h * E.s + 'px';
+  let bmp; try { bmp = await createImageBitmap(it.f); } catch { if (E.it === it) { close(); toast('Image illisible'); } return; }
+  if (E.it !== it) return bmp.close && bmp.close(); shut(); E.bmp = bmp; paint();
 }
 function paint() {
+  if (!E.bmp) return;
   const c = $('#edCanvas'), x = c.getContext('2d'), k = E.s * E.d, r = E.r;
-  x.drawImage(E.it.bmp, 0, 0, c.width, c.height); x.fillStyle = 'rgba(23,80,59,.72)'; x.fillRect(0, 0, c.width, c.height);
-  x.drawImage(E.it.bmp, r.x, r.y, r.w, r.h, r.x * k, r.y * k, r.w * k, r.h * k);
-  x.strokeStyle = x.fillStyle = '#8fe0b6'; x.lineWidth = 3 * E.d; x.strokeRect(r.x * k, r.y * k, r.w * k, r.h * k);
+  x.drawImage(E.bmp, 0, 0, c.width, c.height); x.fillStyle = 'rgba(75,42,85,.72)'; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(E.bmp, r.x, r.y, r.w, r.h, r.x * k, r.y * k, r.w * k, r.h * k);
+  x.strokeStyle = x.fillStyle = '#ffb3d3'; x.lineWidth = 3 * E.d; x.strokeRect(r.x * k, r.y * k, r.w * k, r.h * k);
   for (const [a, b] of [[0, 0], [.5, 0], [1, 0], [0, .5], [1, .5], [0, 1], [.5, 1], [1, 1]]) { x.beginPath(); x.arc((r.x + r.w * a) * k, (r.y + r.h * b) * k, 9 * E.d, 0, 7); x.fill(); }
 }

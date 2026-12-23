@@ -4,36 +4,61 @@ export const DEFAULT = 'gemini-3.5-flash-lite'; const LS = localStorage;
 export const apiKey = () => (LS.getItem('remonte_key') || '').trim();
 export const model = () => (LS.getItem('remonte_model') || '').trim() || DEFAULT;
 export function hasKey(why) { if (apiKey()) return true; $('#key').value = ''; sheet('#settings', true); toast('Ajoute ta clé Gemini pour ' + why); return false; }
-async function post(name, body) {
-  let r; try {
-    r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(name) + ':generateContent', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() },
-      body: JSON.stringify(body)
-    });
-  } catch { throw new Error('Pas de réseau. Réessaie une fois connecté.'); }
-  return { r, j: await r.json().catch(() => ({})) };
+// Une tentative. L'erreur porte `kind` : ce qu'il est utile de faire ensuite.
+const LIMIT = 120000, oops = (kind, msg, more) => Object.assign(new Error(msg), { kind }, more);
+async function once(name, body, stop) {
+  const c = new AbortController(), cut = () => c.abort(), clock = setTimeout(() => { c.late = true; c.abort(); }, LIMIT); let slept = document.hidden; const eye = () => { if (document.hidden) slept = true; };
+  document.addEventListener('visibilitychange', eye); stop && stop.addEventListener('abort', cut);
+  try {
+    if (stop && stop.aborted) throw 0;
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(name) + ':generateContent', { method: 'POST', signal: c.signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey() }, body });
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* page d'erreur ou réponse coupée */ } if (r.ok && !j) throw 0; return { status: r.status, ok: r.ok, j: j || {} };
+  } catch {
+    if (stop && stop.aborted) throw oops('stop', 'Arrêté.'); if (slept) throw oops('slept', 'L\'app est restée en arrière-plan trop longtemps. Réessaie en la gardant ouverte.');
+    throw c.late ? oops('busy', 'Google ne répond pas. Réessaie dans quelques minutes.') : oops('net', navigator.onLine === false ? 'Pas de réseau. Réessaie une fois connecté.' : 'La connexion a été coupée. Réessaie avec un meilleur réseau.');
+  } finally { clearTimeout(clock); document.removeEventListener('visibilitychange', eye); stop && stop.removeEventListener('abort', cut); }
 }
-export async function call({ system, parts, props, required, temperature = .3, max = 4000 }) {
-  const { r, j } = await post(model(), { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: max, temperature, responseSchema: { type: 'OBJECT', properties: props, required } } });
-  if (r.status === 429) throw new Error('Limite gratuite de Google atteinte. Réessaie dans une minute, ou demain si ça continue.');
-  if (!r.ok) throw new Error(j.error && j.error.message || 'Erreur ' + r.status);
-  const c = j.candidates && j.candidates[0];
-  if (!c || !c.content) throw new Error('Google a bloqué la réponse (' + (c && c.finishReason || j.promptFeedback && j.promptFeedback.blockReason || 'inconnu') + '). Essaie d\'autres photos.');
-  if (c.finishReason === 'MAX_TOKENS') throw new Error('Réponse coupée. Réessaie avec moins de photos.');
-  return parse((c.content.parts || []).map(p => p.text || '').join(''));
-}
-// Image créée par Google à partir d'un texte (service payant chez Google). `closed` : la clé n'a pas droit aux images.
-const IMAGE = 'gemini-3.1-flash-lite-image';
-export async function imageOf(parts) {
-  const { r, j } = await post(IMAGE, { contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '9:16', imageSize: '1K' } } }), msg = j.error && j.error.message || '';
-  if (!r.ok) {
-    const shut = r.status === 402 || r.status === 403 || (r.status === 429 && /limit: ?0\b|free.?tier|billing/i.test(JSON.stringify(j))) || /billing|paid|not available in your country/i.test(msg);
-    throw Object.assign(new Error(shut ? 'Google n\'autorise pas la création d\'images avec ta clé : il faut activer la facturation sur ton compte Google AI Studio. Rien n\'a été facturé.' : r.status === 429 ? 'Trop de demandes d\'images. Réessaie dans une minute.' : msg || 'Erreur ' + r.status), { closed: shut });
+function refused({ status, j }) {
+  const e = j.error || {}, all = JSON.stringify(e), msg = e.message || '';
+  if (status === 429) {
+    if (/PerDay|per day|limit: ?0\b/i.test(all)) return oops('day', 'Limite gratuite du jour atteinte chez Google. Elle se remet à zéro demain matin.');
+    const w = (all.match(/"retryDelay":"(\d+(?:\.\d+)?)s"/) || [])[1]; return oops('minute', 'Trop de demandes en une minute. Réessaie dans une minute.', { wait: w ? +w + 1 : 0 });
   }
-  const c = j.candidates && j.candidates[0], ps = (c && c.content && c.content.parts || []).filter(p => !p.thought), im = ps.find(p => p.inlineData && p.inlineData.data);
-  if (!im) throw new Error(ps.map(p => p.text || '').join(' ').trim() || 'Google n\'a pas voulu créer cette image (' + (c && c.finishReason || j.promptFeedback && j.promptFeedback.blockReason || 'inconnu') + '). Reformule ta demande.');
-  const s = atob(im.inlineData.data), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type: im.inlineData.mimeType || 'image/png' });
+  if (status >= 500 || status === 408) return oops('busy', 'Google est surchargé en ce moment. Réessaie dans quelques minutes.');
+  if (/api.?key/i.test(msg) || status === 401 || status === 403) return oops('no', 'Google refuse ta clé. Vérifie-la dans les réglages, en haut de l\'Accueil.');
+  if (status === 402) return oops('no', 'Il n\'y a plus de crédit sur ton compte Google.');
+  if (status === 404) return oops('model', `Google ne connaît pas le modèle « ${model()} ». Vérifie son nom dans les réglages.`);
+  if (status === 413) return oops('no', 'Les photos sont trop lourdes. Retires-en quelques-unes.');
+  return oops('no', `Google a refusé la demande (erreur ${status}). ${msg}`.trim());
 }
+function answer(j) {
+  const c = j.candidates && j.candidates[0], why = c && c.finishReason || j.promptFeedback && j.promptFeedback.blockReason;
+  if (c && why === 'MAX_TOKENS') throw oops('again', 'La réponse de Google est arrivée coupée. Réessaie.');
+  const t = (c && c.content && c.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+  if (!t.trim()) { if (/SAFETY|PROHIBITED|BLOCK|RECITATION|SPII/.test(why || '')) throw oops('no', `Google a bloqué la réponse (${why}). Essaie d'autres photos.`); throw oops('again', 'Google a renvoyé une réponse vide. Réessaie.'); }
+  try { return parse(t); } catch (e) { throw oops('again', e.message); }
+}
+export const pace = { k: 1 }; // les tests accélèrent les attentes
+const rest = (s, stop) => new Promise((ok, ko) => { const end = () => { clearTimeout(t); ko(oops('stop', 'Arrêté.')); }, t = setTimeout(() => { stop && stop.removeEventListener('abort', end); ok(); }, s * 1000 * pace.k); if (stop) stop.aborted ? end() : stop.addEventListener('abort', end); });
+const awake = stop => new Promise((ok, ko) => { if (!document.hidden) return ok(); const off = () => { document.removeEventListener('visibilitychange', see); stop && stop.removeEventListener('abort', end); }, see = () => { if (!document.hidden) { off(); ok(); } }, end = () => { off(); ko(oops('stop', 'Arrêté.')); }; document.addEventListener('visibilitychange', see); stop && stop.addEventListener('abort', end); });
+// Les pannes passagères sont réessayées toutes seules. tell(texte) : dit pourquoi on attend ; stop : signal d'arrêt.
+export async function call({ system, parts, props, required, temperature = .3, max = 8000, tell = () => {}, stop }) {
+  const make = m => JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: m, temperature, responseSchema: { type: 'OBJECT', properties: props, required } } });
+  let name = model(), body = make(max), tries = 0, slept = 0, again = 0;
+  for (;;) {
+    try { const r = await once(name, body, stop); if (!r.ok) throw refused(r); return answer(r.j); }
+    catch (e) {
+      if (!e.kind) throw e;
+      if (e.kind === 'slept' && slept++ < 3) { await awake(stop); tell('Je reprends'); await rest(1, stop); continue; }
+      if (e.kind === 'again' && !again++) { tell('Réponse incomplète, je redemande'); body = make(max * 2); continue; }
+      if (e.kind === 'model' && name !== DEFAULT) { name = DEFAULT; continue; }
+      if (e.kind === 'minute' && tries < 2 && e.wait <= 65) { tries++; tell('Google demande une pause, je reprends tout seul'); await rest(e.wait || 20 * tries, stop); await awake(stop); continue; }
+      if ((e.kind === 'busy' || e.kind === 'net') && tries < 3) { tries++; tell(e.kind === 'busy' ? 'Google est surchargé, nouvel essai' : 'Connexion coupée, nouvel essai'); await rest([2, 6, 15][tries - 1] * (.8 + Math.random() * .4), stop); await awake(stop); continue; }
+      throw e;
+    }
+  }
+}
+export const inline = async blob => ({ inlineData: { mimeType: blob.type || 'image/jpeg', data: await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => ko(new Error('Une photo est illisible. Retire-la et remets-la.')); r.readAsDataURL(blob); }) } });
 export function parse(txt) {
   const m = txt.match(/\{[\s\S]*\}/); if (!m) throw new Error('Réponse illisible. Réessaie.');
   try { return JSON.parse(m[0]); } catch {}

@@ -47,7 +47,7 @@ export async function unpack(file, tell = () => {}) {
   }
   const mine = tpls(), more = (m.tpls || []).filter(t => t && typeof t.id === 'string' && typeof t.name === 'string' && typeof t.text === 'string' && !mine.some(x => x.id === t.id)); if (more.length) LS.setItem('remonte_tpls', JSON.stringify([...mine, ...more])); return { add, same, bad, full, tpls: more.length };
 }
-const many = n => n + (n > 1 ? ' séries' : ' série');
+const many = n => n + (n > 1 ? ' articles' : ' article');
 export function init(after) {
   const say = t => { $('#bkSay').textContent = t; }, go = $('#bkGo'), send = $('#bkSend'), back = $('#bkBack'), input = $('#zipper'); let ids = [], at = 0, part = 0, file = null, busy = false, run = 0;
   const last = () => { const d = +LS.getItem('remonte_sauve'); return d ? 'Dernière sauvegarde le ' + new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : 'Aucune sauvegarde pour l\'instant'; };
@@ -55,10 +55,10 @@ export function init(after) {
   const reset = () => { run++; ids = []; at = part = 0; file = null; send.hidden = true; go.hidden = false; lock(false); say(last()); };
   async function prepare() {
     const me = run; lock(true); send.hidden = true; go.hidden = false;
-    try { const r = await pack(ids, at, i => me === run && say(`Préparation : série ${i + 1} sur ${ids.length}`)); if (me !== run) return; at = r.next; part++; file = new File([r.file], `Remonte ${new Date().toISOString().slice(0, 10)}${part > 1 || at < ids.length ? ' partie ' + part : ''}.zip`, { type: 'application/zip' }); lock(false); go.hidden = true; send.hidden = false; say(`${at < ids.length || part > 1 ? `Partie ${part} prête` : many(ids.length) + (ids.length > 1 ? ' prêtes' : ' prête')} (${Math.max(1, Math.round(file.size / 1e6))} Mo). Choisis « Enregistrer dans Fichiers », puis iCloud Drive.${r.lost ? ' ' + many(r.lost) + ' illisible' + (r.lost > 1 ? 's' : '') + '.' : ''}`); }
+    try { const r = await pack(ids, at, i => me === run && say(`Préparation : article ${i + 1} sur ${ids.length}`)); if (me !== run) return; at = r.next; part++; file = new File([r.file], `Remonte ${new Date().toISOString().slice(0, 10)}${part > 1 || at < ids.length ? ' partie ' + part : ''}.zip`, { type: 'application/zip' }); lock(false); go.hidden = true; send.hidden = false; say(`${at < ids.length || part > 1 ? `Partie ${part} prête` : many(ids.length) + (ids.length > 1 ? ' prêtes' : ' prête')} (${Math.max(1, Math.round(file.size / 1e6))} Mo). Choisis « Enregistrer dans Fichiers », puis iCloud Drive.${r.lost ? ' ' + many(r.lost) + ' illisible' + (r.lost > 1 ? 's' : '') + '.' : ''}`); }
     catch { if (me === run) { reset(); say('Sauvegarde impossible : le téléphone manque de place ou de mémoire.'); } }
   }
-  go.onclick = async () => { if (busy) return; lock(true); const all = await listSeries().catch(() => []); if (!all.length) { reset(); return say('Aucune série à sauvegarder.'); } ids = all.map(s => s.id); at = part = 0; await prepare(); };
+  go.onclick = async () => { if (busy) return; lock(true); const all = await listSeries().catch(() => []); if (!all.length) { reset(); return say('Aucun article à sauvegarder.'); } ids = all.map(s => s.id); at = part = 0; await prepare(); };
   send.onclick = async () => {
     if (!file) return;
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') say('L\'envoi a échoué, touche encore une fois.'); return; } }
@@ -68,7 +68,7 @@ export function init(after) {
   back.onclick = () => { if (!busy) { input.value = ''; input.click(); } };
   input.onchange = async () => {
     const f = input.files[0]; if (!f) return; reset(); const me = run; lock(true);
-    try { const r = await unpack(f, (i, n) => me === run && say(`Lecture : série ${i + 1} sur ${n}`)); after(); lock(false); say([r.add ? many(r.add) + (r.add > 1 ? ' ajoutées' : ' ajoutée') : 'Aucune série ajoutée', r.same && many(r.same) + ' déjà sur ce téléphone', r.bad && many(r.bad) + ' abîmée' + (r.bad > 1 ? 's' : ''), r.tpls && r.tpls + (r.tpls > 1 ? ' modèles ajoutés' : ' modèle ajouté'), r.full && 'plus de place sur le téléphone'].filter(Boolean).join(', ') + '.'); }
+    try { const r = await unpack(f, (i, n) => me === run && say(`Lecture : article ${i + 1} sur ${n}`)); after(); lock(false); say([r.add ? many(r.add) + (r.add > 1 ? ' ajoutés' : ' ajouté') : 'Aucun article ajouté', r.same && many(r.same) + ' déjà sur ce téléphone', r.bad && many(r.bad) + ' abîmé' + (r.bad > 1 ? 's' : ''), r.tpls && r.tpls + (r.tpls > 1 ? ' modèles ajoutés' : ' modèle ajouté'), r.full && 'plus de place sur le téléphone'].filter(Boolean).join(', ') + '.'); }
     catch (e) { lock(false); say(/sauvegarde|Remonte/.test(e.message) ? e.message + '.' : 'Ce fichier est illisible.'); }
   };
   return () => { if (!busy) reset(); sheet('#backup', true); };

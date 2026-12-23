@@ -1,59 +1,87 @@
 /* global SYSTEM, STRICT, TPL_ONE, TPL_MULTI, BUILT, OLD_MIEN */
-import { $, $$, el, icon, toast, pick, go, toCanvas, sheet, keep, drop, kept, onShow, saveAd, hear } from './lib.js';
-import { DEFAULT, apiKey, model, hasKey, call } from './gemini.js';
+import { $, $$, el, icon, toast, pick, go, shrink, sheet, keep, drop, kept, onShow, saveAd, hear, tell, newId, newPid, patchSeries, seriesCard, titleOf } from './lib.js';
+import { DEFAULT, apiKey, model, hasKey, call, inline } from './gemini.js';
 import { chat } from './chat.js';
 import { brief, fix, measures, advise, text as sizes } from './taille.js';
 import { holes, fill, missing, warn, isMeasure } from './trous.js';
 import * as mesures from './mesures.js';
 import * as tag from './etiquette.js';
 const LS = localStorage;
-let photos = [], editing = null, working = false;
+// une photo : `blob` part chez Google, `url` est une petite vignette pour l'écran
+const SIDE = 2000, HEAVY = 500000;
+async function photo(f) { let blob = await shrink(f, SIDE, .8); if (blob.size > HEAVY) blob = await shrink(blob, SIDE, .55); return thumb(blob); }
+const thumb = async blob => ({ blob, url: URL.createObjectURL(await shrink(blob, 360, .8)) }), forget = p => URL.revokeObjectURL(p.url);
+let photos = [], editing = null;
 
 // --- photos
 export const add = () => pick(true, f => load(f));
 let turn = 0;
-// série à laquelle appartient l'annonce ; `from` : onglet d'où viennent les photos tant qu'elles ne sont pas enregistrées
-let serie = null, from = null, talk = null;
-// swap : une série arrive, elle remplace les photos et l'annonce en cours ; id et ad : la série et son annonce déjà écrite
-export async function load(files, swap, id, ad) {
-  if (swap) {
-    if (working) return toast('Encore un instant, l\'annonce s\'écrit');
-    if (!serie && photos.length && (last || full()) && !confirm('Une annonce est déjà en cours. La remplacer par cette série ?')) return;
-    await save(); turn++; reset(); serie = id || null; from = id ? null : swap;
-    if (ad) { $('#info').value = ad.info || ''; putMes(ad.mes); if (ad.last) show({ ...ad.last, titre: ad.title, description: ad.body }, true, true); }
-  }
-  const me = turn, fresh = []; if (swap !== 'crop') go('annonce');
+// série à laquelle appartient l'annonce : tout ce qui change ici s'y range
+let serie = null, talk = null;
+const MANY = 12; let back = Promise.resolve(); // annonce retrouvée à l'ouverture de l'app
+// photos ajoutées ici ; elles rejoignent la série, créée au besoin
+export async function load(files) {
+  go('annonce'); await back; const me = turn, id = serie = serie || newId(), fresh = [], put = [];
   for (const f of files) {
-    if (photos.length >= 12) { toast('12 photos maximum'); break; }
-    try { const url = (await toCanvas(f, 2000)).toDataURL('image/jpeg', .85); if (me !== turn) return; const p = { url, b64: url.split(',')[1] }; photos.push(p); fresh.push(p); }
+    if (me === turn && photos.length >= MANY) { toast(MANY + ' photos maximum'); break; }
+    try { const pid = newPid(), p = me === turn ? await photo(f) : null; if (p && me !== turn) forget(p); else if (p) { Object.assign(p, { pid, own: true }); photos.push(p); fresh.push(p); draw(); } put.push({ pid, blob: await shrink(f, 3000, .95) }); }
     catch { toast('Image illisible'); }
   }
-  draw(); if ($('#adOut').hidden === false) grow(); save(); if (!swap && !working) labels(fresh);
+  if (me === turn) { if ($('#adOut').hidden === false) grow(); savePics(); save(); if (!photos.length) { serie = null; } }
+  const kill = new Set(fresh.filter(p => me === turn && !photos.includes(p)).map(p => p.pid)), good = put.filter(p => !kill.has(p.pid)); if (good.length) await patchSeries(id, { put: good });
+  state(); if (me !== turn) return; save(); if (!jobs.has(id)) labels(fresh);
+}
+// photos choisies d'une série ; son annonce revient avec
+export async function open(id, blobs, pids) {
+  go('annonce'); await back; const mine = ++turn; await save(); if (mine !== turn) return; reset(); const me = turn, c = await seriesCard(id); if (me !== turn) return; serie = id; const ad = c && c.ad;
+  if (ad) { $('#info').value = ad.info || ''; putMes(ad.mes); if (ad.last) show({ ...ad.last, titre: ad.title, description: ad.body }, true, true); } sync();
+  for (const [i, b] of blobs.slice(0, MANY).entries()) try { const p = await photo(b); if (me !== turn) return forget(p); photos.push(Object.assign(p, { pid: pids[i], own: false })); draw(); } catch { toast('Image illisible'); }
+  if ($('#adOut').hidden === false) grow(); savePics(); save();
 }
 // l'annonce en cours reste là quand l'app se ferme
 let last = null;
-export const save = () => {
-  if (!photos.length) return drop('ad');
-  const ad = { info: $('#info').value, mes: $('#mes').value, title: $('#title').value, body: $('#body').value, last }; if (serie && (last || full())) saveAd(serie, ad).catch(() => {});
-  return keep({ id: 'ad', kind: 'ad', ord: 0, photos: photos.map(p => p.url), ...ad, serie, from });
+const save = async () => {
+  if (!photos.length) { drop('adpics'); return drop('ad'); }
+  const ad = { info: $('#info').value, mes: $('#mes').value, title: $('#title').value, body: $('#body').value, last }, j = jobs.get(serie);
+  await Promise.all([serie && (last || full()) && saveAd(serie, ad).catch(() => {}), keep({ id: 'ad', kind: 'ad', ord: 0, ...ad, serie, half: j ? j.n : 0 })]);
 };
-async function restore() {
-  const [r] = await kept('ad'); if (!r || photos.length) return; photos = r.photos.map(url => ({ url, b64: url.split(',')[1] })); $('#info').value = r.info || ''; putMes(r.mes); serie = r.serie || null; from = r.from || null;
-  if (r.last) { show({ ...r.last, titre: r.title, description: r.body }, true, true); } draw();
+// depuis les autres onglets : jamais avant que l'annonce en cours ait été relue, sinon un onglet encore vide l'effacerait
+export const flush = async () => { await back; return save(); };
+// les photos sont lourdes : réécrites seulement quand elles changent, pas à chaque mot
+const savePics = () => photos.length ? keep({ id: 'adpics', kind: 'adpics', ord: 0, blobs: photos.map(p => p.blob), who: photos.map(p => [p.pid, p.own]) }) : drop('adpics');
+async function restore(before) {
+  const [r] = await kept('ad'); if (!r) return; const [k] = await kept('adpics'), got = [], me = turn;
+  for (const [i, b] of (k ? k.blobs : await Promise.all((r.photos || []).map(async u => (await fetch(u)).blob()))).entries()) try { const w = k && k.who && k.who[i] || []; got.push(Object.assign(await thumb(b), { pid: w[0] || newPid(), own: !!w[1] })); } catch { /* photo abîmée */ }
+  await before; if (!got.length || photos.length || me !== turn) return; photos = got; $('#info').value = r.info || ''; putMes(r.mes);
+  serie = r.serie || r.from === 'crop' && +localStorage.getItem('remonte_serie_crop') || null; const lone = !serie; if (lone) serie = newId(); // annonce d'avant la version 15, qui n'était dans aucune série
+  if (r.last) { show({ ...r.last, titre: r.title, description: r.body }, true, true); } draw(); sync(); if (!k || !k.who) savePics();
+  if (lone) await patchSeries(serie, { put: got.map(p => ({ pid: p.pid, blob: p.blob })) }); if (lone || !r.serie) save(); state();
+  // l'iPhone a fermé l'app pendant l'écriture : on reprend, une seule fois
+  if (r.half === 1 && apiKey() && me === turn) { toast('Je reprends l\'annonce interrompue', 4000); write(2); }
 }
 // texte modifié depuis la page de la série : l'onglet Annonce suit s'il montre la même
 export function refresh(id, ad) { if (serie !== id) return; $('#title').value = ad.title; $('#body').value = ad.body; setBase(); save(); }
 function draw() {
   $('#adEmpty').hidden = photos.length > 0; $('#adFull').hidden = !photos.length;
   const s = $('#adStrip'); s.textContent = '';
-  photos.forEach((p, i) => s.append(el('div', { class: 'pic' }, el('img', { src: p.url, alt: '' }),
-    el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => { photos.splice(i, 1); if (!photos.length) return reset(); draw(); save(); } }, icon('x')))));
-  s.append(el('button', { class: 'more', 'aria-label': 'Ajouter des photos', onclick: add }, icon('plus')));
+  photos.forEach(p => s.append(el('div', { class: 'pic' }, el('img', { src: p.url, alt: '' }),
+    el('button', { class: 'x', 'aria-label': 'Retirer', onclick: () => take(p) }, icon('x')))));
+  s.append(el('button', { class: 'more', 'aria-label': 'Ajouter des photos', onclick: add }, icon('plus'))); state();
 }
+// même règle que dans Recadrer : une photo ajoutée ici quitte la série, une photo venue de la série y reste
+function take(p) {
+  const at = photos.indexOf(p), id = serie, me = turn; if (at < 0) return; if (photos.length === 1) { if (!p.own) { save().then(reset); return toast('L\'annonce reste dans l\'article.'); } }
+  photos.splice(at, 1); if (!photos.length) { reset(); } else { draw(); savePics(); save(); }
+  if (!p.own) { forget(p); return toast('Retirée de l\'annonce. Elle reste dans l\'article.'); }
+  const file = patchSeries(id, { del: [p.pid] }); toast('Photo supprimée', 5000, async () => { await file; await patchSeries(id, { put: [{ pid: p.pid, blob: p.blob }] }); if (serie === id && me === turn) { photos.splice(at, 0, p); draw(); savePics(); save(); } });
+}
+export { discard as drop }; function discard(pids) { const bad = photos.filter(p => pids.includes(p.pid)); if (!bad.length) return; bad.forEach(forget); photos = photos.filter(p => !bad.includes(p)); if (!photos.length) return save().then(reset); draw(); savePics(); save(); }
+const state = () => { const b = $('#adSaved'); $('#adLine').hidden = !photos.length; b.classList.add('ok'); b.replaceChildren(icon('check'), 'Enregistrée'); };
 function reset() {
-  serie = from = null; talk && talk.clear(); photos = []; ['#info', '#title', '#body'].forEach(i => { $(i).value = ''; }); putMes();
-  $('#adErr').hidden = true; $('#adOut').hidden = true; $('#adGo').hidden = false; $$('#adFull details').forEach(d => { d.open = false; }); last = null; draw(); save(); scrollTo(0, 0);
+  turn++; photos.forEach(forget); serie = null; talk && talk.clear(); photos = []; ['#info', '#title', '#body'].forEach(i => { $(i).value = ''; }); putMes();
+  $('#adErr').hidden = true; $('#adOut').hidden = true; $$('#adFull details').forEach(d => { d.open = false; }); last = null; draw(); sync(); save(); scrollTo(0, 0);
 }
+const fresh = async () => { const had = photos.length; await save(); reset(); if (had) toast('Annonce gardée dans Articles.'); };
 
 // --- mesures : un seul texte, collé tel quel
 const old = { bust: 'Aisselle à aisselle', len: 'Longueur totale', waist: 'Taille à plat', paid: 'Prix d\'achat' }; // cases de la version 13
@@ -68,7 +96,7 @@ function hint() {
 const tall = t => { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight, 100) + 'px'; };
 // mesures collées ou corrigées après coup : seules celles qui ont changé sont rangées dans l'annonce
 function commit() {
-  const news = list().filter(m => !seen.has(mesures.id(m))); note(); if (!news.length || !last || $('#adOut').hidden || working) return save();
+  const news = list().filter(m => !seen.has(mesures.id(m))); note(); if (!news.length || !last || $('#adOut').hidden || jobs.has(serie)) return save();
   let t = $('#title').value, b = mesures.place($('#body').value, news); const m = measures(mesures.lines(news));
   if (m.bust || m.waist) {
     const s = /femme|homme|mixte/.test(last.public || 'femme') && advise(measures(sized()), { loose: last.coupe === 'ample', man: last.public === 'homme' });
@@ -139,23 +167,38 @@ function tplBlock() {
 
 // --- rédaction
 const PRICE = "\n\nPRIX : propose en plus une fourchette de prix de vente Vinted en euros (prix minimum, prix maximum, prix conseillé) et une raison courte, à partir du type d'article, de la marque si connue, de l'état visible et des prix fournis. Tu n'as pas accès aux prix actuels du marché : reste prudent, ne présente jamais un chiffre comme venant d'une source, et si les infos sont insuffisantes donne une fourchette large en le disant dans la raison. Ne mets pas le prix dans la description.";
-async function write() {
-  if (working) return;
-  if (!hasKey('écrire l\'annonce')) return;
-  let late = []; working = true; $('#adErr').hidden = true; $$('.write').forEach(b => { b.disabled = true; b.classList.add('busy'); });
+// une écriture par série : on peut passer à une autre pendant que la première s'écrit
+const jobs = new Map(); export const busy = () => jobs.size > 0;
+function sync() {
+  const j = jobs.get(serie); $('#adWait').hidden = !j; $('#adGo').hidden = !!j || !$('#adOut').hidden; $$('.write').forEach(b => { b.disabled = !!j; b.classList.toggle('busy', !!j); });
+  clearInterval(sync.t); if (!j) return; const draw = () => { const s = Math.round((Date.now() - j.t0) / 1000); $('#adWaitText').textContent = j.say + (s > 0 ? ` (${s} s)` : ''); }; draw(); sync.t = setInterval(draw, 1000);
+}
+async function write(n) {
+  const id = serie; if (!id || jobs.has(id) || !hasKey('écrire l\'annonce')) return;
+  const j = { t0: Date.now(), say: 'Écriture en cours', halt: new AbortController(), n: n === 2 ? 2 : 1 }, here = () => serie === id, tell = t => { j.say = t; if (here()) sync(); }; let lock = null, late = [];
+  jobs.set(id, j); sync(); $('#adErr').hidden = true; save(); try { lock = navigator.wakeLock.request('screen').catch(() => null); } catch { /* l'écran peut s'éteindre */ }
   try {
     const sent = [...photos], info = sized(), given = list(), tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
-    const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
+    const parts = await Promise.all(sent.map(p => inline(p.blob)));
     parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${full() || 'aucune'}\n${given.length ? `Mesures relevées, à reprendre toutes, une par ligne à l'endroit prévu pour les mesures, même si le modèle en montre moins, avec leur nom et leur valeur exacte :\n${mesures.lines(given)}\n` : ''}Un défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + brief(info) + tag.USE + (price ? PRICE : '') + tpl });
-    let o = await call({ system: tpl ? STRICT : SYSTEM, parts, max: 8000, temperature: tpl ? .2 : .7,
+    let o = await call({ system: tpl ? STRICT : SYSTEM, parts, max: 16000, tell, stop: j.halt.signal, temperature: tpl ? .2 : .7,
       props: { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } }, public: { type: 'STRING', enum: ['femme', 'homme', 'mixte', 'enfant', 'objet'] }, coupe: { type: 'STRING', enum: ['normale', 'ample', 'sans objet'] }, etiquette: tag.SHAPE, titre: S, description: S, defauts: A, a_verifier: A }, required: ['etiquette', 'public', 'coupe', 'titre', 'description', 'defauts', 'a_verifier'] });
-    seen = new Set(given.map(mesures.id)); o.etiquette = tag.clean(o.etiquette); o = fix(o, info); o.description = mesures.place(o.description, given); show(o, price); useTags(); save(); late = photos.filter(p => !sent.includes(p));
-  } catch (e) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; }
-  working = false; $$('.write').forEach(b => { b.disabled = false; b.classList.remove('busy'); });
+    jobs.delete(id); o.etiquette = tag.clean(o.etiquette); o = fix(o, info); o.description = mesures.place(o.description, given);
+    if (here()) { const had = new Set(sent.map(p => p.pid)); seen = new Set(given.map(mesures.id)); show(o, price); useTags(); save(); late = photos.filter(p => !had.has(p.pid)); } else await away(id, o);
+  } catch (e) {
+    if (e.kind !== 'stop') { if (here()) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; $('#adErr').scrollIntoView({ block: 'center', behavior: 'smooth' }); } else { const c = await seriesCard(id); if (c) toast(`« ${titleOf(c)} » : annonce non écrite. ${e.message}`, 6000); } }
+  }
+  jobs.delete(id); sync(); lock && lock.then(l => l && l.release()).catch(() => {}); if (!here()) return; save();
   if (last) commit(); labels(late);
 }
+// l'annonce se termine alors qu'une autre est à l'écran : elle va dans sa série
+async function away(id, o) {
+  const c = await seriesCard(id); if (!c) return; let title = o.titre || '', body = o.description || ''; const v = Object.fromEntries(missing({ title, body }).map(h => [h.key, tag.valueFor(o.etiquette, h.key)]).filter(q => q[1])); title = fill(title, v); body = fill(body, v);
+  await saveAd(id, { ...c.ad, title, body, last: keepOf(o) }); toast(`Annonce écrite : ${title}`, 5000, null);
+}
+const keepOf = o => ({ prix: o.prix, defauts: o.defauts, a_verifier: o.a_verifier, public: o.public, coupe: o.coupe, etiquette: o.etiquette });
 function show(o, price, quiet) {
-  last = { prix: o.prix, defauts: o.defauts, a_verifier: o.a_verifier, public: o.public, coupe: o.coupe, etiquette: o.etiquette }; showTags();
+  last = keepOf(o); showTags();
   $('#title').value = o.titre || ''; $('#body').value = o.description || ''; $('#adOut').hidden = false; $('#adGo').hidden = true; setBase(); grow();
   const p = price && o.prix; $('#price').hidden = !(p && (p.conseille || p.min || p.max));
   if (p) { $('#priceMain').textContent = (p.conseille || p.max || p.min) + ' €'; $('#priceRange').textContent = p.min && p.max ? `entre ${p.min} et ${p.max} €` : ''; $('#priceWhy').textContent = (p.raison || '') + ' Estimation sans accès aux prix réels : compare sur Vinted.'; }
@@ -174,20 +217,20 @@ const EDIT = `Tu modifies une annonce Vinted déjà écrite, à la demande de la
 - Si la vendeuse pose seulement une question, réponds dans reponse et rends titre et description inchangés.
 - reponse : une ou deux phrases simples, en tutoyant, qui disent ce qui a changé.`;
 async function rewrite(text, past) {
-  if (working) throw new Error('Encore un instant, l\'annonce s\'écrit');
-  const me = turn, t0 = $('#title').value, b0 = $('#body').value, S = { type: 'STRING' }, d = last && last.defauts || [];
-  const o = await call({ system: EDIT, temperature: .3, max: 5000, props: { reponse: S, titre: S, description: S }, required: ['reponse', 'titre', 'description'], parts: [...photos.slice(0, 4).map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } })),
+  if (jobs.has(serie)) throw new Error('Encore un instant, l\'annonce s\'écrit');
+  const me = turn, id = serie, t0 = $('#title').value, b0 = $('#body').value, S = { type: 'STRING' }, d = last && last.defauts || [];
+  const o = await call({ system: EDIT, temperature: .3, max: 5000, props: { reponse: S, titre: S, description: S }, required: ['reponse', 'titre', 'description'], parts: [...await Promise.all(photos.slice(0, 4).map(p => inline(p.blob))),
     { text: `Infos de la vendeuse : ${full() || 'aucune'}\nLu sur les étiquettes : ${tag.lines(last && last.etiquette || {}).map(l => l.join(' : ')).join(' ; ') || 'rien'}\nDéfauts signalés : ${d.length ? d.join(' ; ') : 'aucun'}\nTitre actuel : ${t0}\nDescription actuelle :\n${b0}\n--- fin de la description ---\nÉchanges précédents : ${JSON.stringify(past)}\nDemande : ${text}` }] });
-  if (me !== turn || !photos.length) throw new Error('L\'annonce a changé entre-temps, redemande.');
+  if (me !== turn) { const c = await seriesCard(id); if (c && c.ad && c.ad.title === t0 && c.ad.body === b0) await saveAd(id, { ...c.ad, title: (o.titre || '').trim() || t0, body: (o.description || '').trim() || b0 }); return { text: '' }; }
   if ($('#title').value !== t0 || $('#body').value !== b0) throw new Error('Tu as modifié le texte pendant ma réponse, je n\'y ai pas touché. Redemande.');
   const put = (t, b) => { $('#title').value = t; $('#body').value = b; setBase(); grow(); return save(); }, t1 = (o.titre || '').trim() || t0, b1 = (o.description || '').trim() || b0, same = t1 === t0 && b1 === b0.trim();
   if (!same) await put(t1, b1); return { text: o.reponse || (same ? 'Je n\'ai rien changé.' : 'C\'est fait.'), undo: same ? null : () => { if (me !== turn) throw new Error('Cette annonce n\'est plus ouverte.'); return put(t0, b0); } };
 }
 
-export function init() {
+export function init(before) {
   talk = chat($('#adChat'), { title: 'Modifier le texte', hint: 'Plus court, sans emoji…', send: rewrite });
-  hear('serie', e => { if (!serie && from === e.from && photos.length) { serie = e.id; from = null; save(); } }); hear('detache', e => { if (from === e.from) from = null; });
-  $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = reset; $$('.write').forEach(b => { b.onclick = write; }); $('#body').oninput = () => { grow(); setBase(); }; $('#title').oninput = setBase; $('#mes').oninput = () => { hint(); const o = $('#holeList textarea'); if (o) o.value = $('#mes').value; }; $('#mes').onchange = commit; hint(); ['#info', '#title', '#body'].forEach(i => $(i).addEventListener('change', save)); onShow('annonce', () => { grow(); hint(); });
+  hear('drop', id => { const j = jobs.get(id); j && j.halt.abort(); if (serie === id) { serie = null; reset(); } }); $('#adSaved').onclick = async () => { await save(); if (serie) tell('open', serie); };
+  $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = fresh; $('#adStop').onclick = () => { const j = jobs.get(serie); j && j.halt.abort(); }; $$('.write').forEach(b => { b.onclick = () => write(); }); $('#body').oninput = () => { grow(); setBase(); }; $('#title').oninput = setBase; $('#mes').oninput = () => { hint(); const o = $('#holeList textarea'); if (o) o.value = $('#mes').value; }; $('#mes').onchange = commit; hint(); ['#info', '#title', '#body'].forEach(i => $(i).addEventListener('change', save)); onShow('annonce', () => { grow(); hint(); });
   $$('[data-copy]').forEach(b => { b.onclick = async () => { const f = $(b.dataset.copy); try { await navigator.clipboard.writeText(f.value); const m = holes(f.value); m.length ? toast(warn(m), 5000) : toast('Copié'); } catch { f.focus(); f.select(); toast('Texte sélectionné : touche Copier'); } }; });
   $('#tplEdit').onclick = () => openTpl(picked());
   $('#tplSave').onclick = () => {
@@ -215,7 +258,7 @@ export function init() {
   };
   if (!LS.getItem('remonte_tpl_v1')) { if (LS.getItem('remonte_tpl_sel') === 'none') LS.removeItem('remonte_tpl_sel'); LS.setItem('remonte_tpl_v1', '1'); } // une seule fois : ton modèle devient le choix de départ
   if (own().some(t => squash(t.text) === squash(OLD_MIEN))) { const gone = own().filter(t => squash(t.text) === squash(OLD_MIEN)).map(t => t.id); saveTpls(own().filter(t => !gone.includes(t.id))); if (gone.includes(LS.getItem('remonte_tpl_sel'))) LS.setItem('remonte_tpl_sel', 'mien'); }
-  drawTpl(); restore();
+  drawTpl(); back = restore(before).catch(() => {});
 }
 const TAG = 'REMONTE1:';
 export const openSettings = () => { $('#key').value = apiKey(); $('#model').value = model(); sheet('#settings', true); };
