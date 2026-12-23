@@ -79,11 +79,11 @@ export const series = store('remonte', 'series');
 const index = store('remonte_index', 'i'); // fiche légère de chaque série (nom, date, 3 vignettes) : les photos ne sont lues qu'au besoin
 async function card(rec) {
   const mini = []; for (const b of rec.blobs.filter(Boolean).slice(0, 3)) try { mini.push(await toBlob(await toCanvas(b, 420), .85)); } catch {}
-  return turnOf(rec.id, async () => { const c = { name: rec.name, ...await index.get(rec.id), id: rec.id, date: rec.date, n: rec.blobs.filter(Boolean).length, mini }; await index.put(c); return c; }); // le nom et l'annonce déjà rangés restent
+  return turnOf(rec.id, async () => { const c = { name: rec.name, ...await index.get(rec.id), id: rec.id, date: rec.date, n: rec.blobs.filter(Boolean).length, dec: !!rec.srcs, mini }; await index.put(c); return c; }); // le nom et l'annonce déjà rangés restent
 }
 export async function listSeries() {
   const have = await index.all(), out = [];
-  for (const id of await series.keys()) { const c = have.find(c => c.id === id); if (c) { out.push(c); continue; } try { const rec = await series.get(id); await series.put(rec); out.push(await card(rec)); } catch {} } // anciennes séries converties une fois
+  for (const id of await series.keys()) { const c = have.find(c => c.id === id); if (c) { if (c.dec === undefined) try { const r = await series.get(id), v = !!(r && r.srcs); await turnOf(id, async () => { const k = await index.get(id); if (k) await index.put({ ...k, dec: v }); }); c.dec = v; } catch {} out.push(c); continue; } try { const rec = await series.get(id); await series.put(rec); out.push(await card(rec)); } catch {} } // anciennes séries converties une fois
   return out.sort((a, b) => b.date - a.date);
 }
 export const openSeries = async id => { const r = await series.get(id); return { blobs: r.blobs.filter(Boolean), srcs: r.srcs && r.srcs.every(Boolean) ? r.srcs : null }; };
@@ -93,17 +93,25 @@ export const seriesCard = id => index.get(id).then(c => c || null);
 export const nameSeries = (id, name) => turnOf(id, async () => { const c = await index.get(id); if (c) await index.put({ ...c, name: name || (c.ad && c.ad.title) || '', auto: !name }); });
 export const saveAd = (id, ad) => turnOf(id, async () => { const c = await index.get(id); if (c) await index.put({ ...c, ad, ...(!c.name || c.auto ? { name: ad.title || c.name || '', auto: true } : {}) }); });
 export const titleOf = c => c.name || 'Article sans nom';
+export const setPublished = (id, on) => turnOf(id, async () => { const c = await index.get(id); if (c) await index.put({ ...c, pub: on ? Date.now() : 0 }); });
+// série relue depuis une sauvegarde
+export async function putBack(rec, { name, auto, ad, pub }) { await series.put(rec); await card(rec); await turnOf(rec.id, async () => index.put({ ...await index.get(rec.id), name: name || '', auto: !!auto, ad, pub: pub || 0 })); }
+// perm : anciennes places dans le nouvel ordre. L'ordre est retenu, pour qu'un « Enregistrer » depuis l'onglet d'origine ne le défasse pas
+export async function reorder(id, perm) {
+  const rec = await series.get(id), move = a => a && a.length === perm.length ? perm.map(i => a[i]) : a; if (!rec || rec.blobs.length !== perm.length || !rec.blobs.every(Boolean)) throw new Error('Photos illisibles');
+  rec.blobs = move(rec.blobs); rec.srcs = move(rec.srcs); await series.put(rec); await card(rec); await turnOf(id, async () => { const c = await index.get(id); await index.put({ ...c, order: c.order && c.order.length === perm.length ? move(c.order) : perm }); });
+}
 export const dropSeries = async id => { await series.del(id); await index.del(id); };
 // Même travail enregistré deux fois : la série est mise à jour au lieu d'être doublée. `srcs` : photos avant décor.
 export async function saveSeries(blobs, from, srcs) {
   const K = 'remonte_serie_' + from, id = +localStorage.getItem(K) || Date.now(); localStorage.setItem(K, id); // réservé tout de suite : deux appuis rapprochés ne font qu'une série
   try {
-    const old = (await index.all()).find(s => s.id === id), rec = { id, date: old ? old.date : Date.now(), blobs, srcs }; await series.put(rec); await card(rec); tell('serie', { from, id }); return true;
+    const old = await seriesCard(id), o = old && old.order, sort = a => a && o && o.length === a.length ? o.map(i => a[i]) : a, rec = { id, date: old ? old.date : Date.now(), blobs: sort(blobs), srcs: sort(srcs) }; await series.put(rec); await card(rec); tell('serie', { from, id }); return true;
   } catch { toast('Plus de place sur le téléphone : supprime une série', 5000); return false; }
 }
 export async function createSeries(blobs) { const rec = { id: Date.now(), date: Date.now(), blobs }; await series.put(rec); await card(rec); return rec.id; }
 // « Enregistrer » mettra à jour cette série ; un autre onglet qui y était relié en refera une à part
-export const linkSeries = (from, id) => { for (const t of ['crop', 'decor']) if (localStorage.getItem('remonte_serie_' + t) === String(id)) newSeries(t); localStorage.setItem('remonte_serie_' + from, id); };
+export const linkSeries = (from, id) => { for (const t of ['crop', 'decor']) if (localStorage.getItem('remonte_serie_' + t) === String(id)) newSeries(t); localStorage.setItem('remonte_serie_' + from, id); turnOf(+id, async () => { const c = await index.get(+id); if (c && c.order) { const { order, ...rest } = c; await index.put(rest); } }).catch(() => {}); };
 // Un transfert remplace le contenu de l'onglet : on retient d'où viennent les photos et leur état, pour savoir si quelque chose serait perdu
 export const mark = (tab, sigs, origin) => localStorage.setItem('remonte_origine_' + tab, JSON.stringify({ sigs, origin }));
 export async function safe(tab, sigs, from) {
