@@ -285,6 +285,7 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
   // cœur de l'article sans ces zones : sa vraie couleur
   const deep = blur(map(i => art[i] && !like[i] ? 1 : 0), w, h, 3), core = map(i => deep[i] > .97 ? 1 : 0), by = blur(core, w, h, 16), F = fill(I, core, w, h, [6, 16, 50, 200]);
   const apart = i => { const [c, l] = dist(F, i, B, i); return c * 3 + Math.abs(l); };
+
   // article vif : tout ce qui est gris à côté d'une pièce grise est du métal (pince, tige), on n'y touche pas
   const vif = (c, i) => { const m = Math.max(c[0][i], c[1][i], c[2][i]); return (m - Math.min(c[0][i], c[1][i], c[2][i])) / (m + 20); }; let sm = 0, sc = 0; for (let i = 0; i < n; i += 3) if (core[i]) { sc++; sm += vif(I1, i) > .55; }
   const even = new Uint8Array(n); if (sm > sc * .6) for (const r of regions(map(i => like[i] && wire[i] < .2 && tx[i] < grain * 3 + .05 ? 1 : 0), w, h).list) if (r.n > 160) for (const p of r.px) even[p] = 1; // grande zone au grain du mur : du mur, même enfermée
@@ -302,7 +303,7 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
     const top = new Map(); for (const p of r.px) { const x = p % w, y = p / w | 0; if (!top.has(x) || y < top.get(x)) top.set(x, y); }
     let wood = 0, hi = h, lw = 0; for (const [x, y] of top) { hi = Math.min(hi, y); lw = Math.max(lw, y); let v = -1; for (let k = 4; k < 9 && v < 0; k++) { const q = (y - k) * w + x; if (q >= 0 && I1[0][q] > I1[2][q] * 1.35 + 12) v = q; } if (v >= 0) wood++; }
     const l = median(r.px, i => dist(I1, i, B, i)[1]);
-    return hi < h * .35 && wood > top.size * .5 && lw - hi > top.size * .18 && l < .14; };
+    return hi < h * .35 && wood > top.size * .5 && lw - hi > top.size * .18 && l < .22; };
   for (const r of list) {
     if (r.n < 6) continue; let open = 0, up = [], dn = [], net = 0; const on = new Set(r.px);
     for (const p of r.px) { const x = p % w; if ((x && !keep[p - 1]) || (x < w - 1 && !keep[p + 1]) || (p >= w && !keep[p - w]) || (p + w < n && !keep[p + w])) open++; if (lo[p] < .5) net++; if (!on.has(p - w) && p >= 7 * w) up.push(p - 6 * w); if (!on.has(p + w) && p + 7 * w < n) dn.push(p + 6 * w); }
@@ -369,7 +370,7 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
  if (wood.size > 12 && wood.size > rows.size * .35) for (const p of r.px) { keep[p] = 0; cut[p] = 1; sureUnder[p] = 1; }
   }
   for (let pass = 0; pass < 3; pass++) for (const r of regions(map(i => keep[i] ? 0 : 1), w, h).list) {
-    if (r.n < 200 || r.n > n * .03 || !gapUnder(r)) continue; const on = new Uint8Array(n), more = [], st = [...r.px], mL = median(r.px, i => L1[i]), tone = v => I1[0][v] / (I1[2][v] + 8), wood = Math.max(1.4, median(r.px, tone) * 1.3), dark = (v, f = .5) => L1[v] < mL * f || tone(v) > wood;
+    if (r.n < 200 || r.n > n * .03 || !gapUnder(r)) continue;const on = new Uint8Array(n), more = [], st = [...r.px], mL = median(r.px, i => L1[i]), tone = v => I1[0][v] / (I1[2][v] + 8), wood = Math.max(1.4, median(r.px, tone) * 1.3), dark = (v, f = .5) => L1[v] < mL * f || tone(v) > wood;
     const top = new Map(); for (const p of r.px) { on[p] = 1; const x = p % w, y = p / w | 0; if (!top.has(x) || y < top.get(x)) top.set(x, y); } const wd = top.size, mx = [...top.keys()].reduce((t, x) => t + x, 0) / wd;
     let pts = []; for (const [x, y] of top) for (let k = 2; k < wd * .8 && y + k < h; k++) if (dark((y + k) * w + x, .62)) { pts.push([(x - mx) / wd, y + k]); break; }
     // courbe qui passe par le plus de points ; une étiquette donne des points plus bas, jamais plus hauts
@@ -386,6 +387,15 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
   }
   for (const r of regions(map(i => keep[i] ? 1 : 0), w, h, true).list) if (r.n < 60) { let t = 0; for (const p of r.px) t += sureUnder[p - 1] || sureUnder[p + 1] || sureUnder[p - w] || sureUnder[p + w] ? 1 : 0; if (t) for (const p of r.px) { keep[p] = 0; cut[p] = 1; } }
   for (const r of out) if (r.under && !r.two && !r.px.some(p => sureUnder[p])) for (const p of r.px) if (cut[p]) { cut[p] = 0; keep[p] = 1; }
+  // bouton clair pris pour un trou : petit, rond, le même tissu tout autour
+  for (const r of regions(map(i => keep[i] ? 0 : 1), w, h).list) {
+    if (r.n < 12 || r.n > 900) continue; let a = w, b = 0, c = h, d = 0; for (const p of r.px) { const x = p % w, y = p / w | 0; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+    const W = b - a + 1, H = d - c + 1; if (W > H * 1.7 || H > W * 1.7 || r.n < W * H * .62 || a < 8 || b > w - 9 || c < 8 || d > h - 9) continue;
+    const X = (a + b) >> 1, Y = (c + d) >> 1, tone = (x, y) => { const t = [0, 0, 0]; for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) for (let k = 0; k < 3; k++) t[k] += I1[k][(y + j) * w + x + i] / 25; return t; }, L = t => .3 * t[0] + .59 * t[1] + .11 * t[2], gap = (p, q) => Math.hypot(...[0, 1, 2].map(k => p[k] / (L(p) + 10) - q[k] / (L(q) + 10))) * 3 + Math.abs(Math.log((L(p) + 10) / (L(q) + 10)));
+    const ring = [[X, c - 5], [X, d + 5], [a - 5, Y], [b + 5, Y]].map(([x, y]) => tone(Math.max(2, Math.min(w - 3, x)), Math.max(2, Math.min(h - 3, y)))), far = Math.max(...ring.map((p, i) => Math.max(...ring.slice(i).map(q => gap(p, q))))), kept = [[X, c - 5], [X, d + 5], [a - 5, Y], [b + 5, Y]].every(([x, y]) => keep[y * w + x]);
+
+    if (kept && far < .75 && L(tone(X, Y)) > Math.max(...ring.map(L)) * 1.15) for (const p of r.px) for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) { keep[p + j * w + i] = 1; cut[p + j * w + i] = 0; }
+  }
   // pointes et miettes laissées par la coupe
   const s = blur(keep, w, h, 1), c = blur(cut, w, h, 1); for (let i = 0; i < n; i++) if (c[i] > .05 && art[i] && s[i] < .4) keep[i] = 0;
 }

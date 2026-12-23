@@ -59,6 +59,14 @@ async function cut(src, nets, how) {
   const px = grab(x => x.drawImage(src, 0, 0, N, N)), a = nets ? nets[0].slice() : await look(src, edgeColor(px), .18);
   let again = false; if ((!nets || how) && rim(a) > .9) { // on recommence sans marge ; gardé seulement si un vrai mur apparaît derrière (un gros plan de tissu reste entier)
     const c = await look(src, edgeColor(px), 0, Math.max(0, (src.height / src.width - 1) / 2)); if (around(src, c)) { a.set(c); nets = null; again = true; }
+    else { // le vêtement touche les bords : une troisième analyse, faite avec la couleur du mur trouvé, tranche. Deux avis nets et identiques l'emportent sur le premier
+      let wide = 0, vague = 0; for (let i = 0; i < c.length; i++) if (c[i] < 60) wide++; else if (c[i] < 195) vague++;
+      if (wide > c.length * .12 && wide < c.length * .9 && vague < c.length * .1) for (const from of [a, c]) {
+        const ch = [[], [], []]; for (let i = 0; i < c.length; i += 37) if (from[i] < 8) for (let k = 0; k < 3; k++) ch[k].push(px[i * 4 + k]); if (ch[0].length < 200) continue;
+        const d = await look(src, ch.map(v => v.sort((p, q) => p - q)[v.length >> 1]), .1); let differ = 0; for (let i = 0; i < c.length; i++) differ += c[i] > 128 !== d[i] > 128;
+        if (differ < c.length * .04 && wall(src, d, d)) { a.set(d); nets = null; again = true; break; }
+      }
+    }
   }
   let unsure = 0; for (let i = 0; i < a.length; i++) if (a[i] > 30 && a[i] < 225) unsure++;
   let lo = .2, hi = .55, vague = false; const one = a.slice(); let two = one;
@@ -309,7 +317,7 @@ async function again(it, quiet) {
   if (scene === 'photo') return quiet ? 0 : toast('Mode Embellir : le fond d\'origine est gardé. Pour le changer, touche Auto en haut de la page Décor', 6000);
   if (moving || busy) return quiet ? 0 : toast('Encore un instant, les photos se terminent');
   if (!quiet && (it.strokes.length || it.touch || it.hand || it.o.light) && !confirm('Régénérer efface tes retouches sur cette photo. Continuer ?')) return;
-  busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
+  let moved = false; busy = true; const box = it.view && it.view.closest('.pic'); box && box.classList.add('redo'); $('#vStage').classList.add('redo'); status('Nouvel essai');
   try {
     await ensure(it); const shot = c => { const t = canvas(240, 320), x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 240, 320); return x.getImageData(0, 0, 240, 320).data; }, old = it.out || await picture(it), was = shot(old); let diff = 0, spot = ''; if (E === it && orig) { mark(false); vue.redraw(old); }
     for (let k = 0; k < 3 && diff < 40; k++) { // on saute les essais qui donnent la même image
@@ -317,9 +325,10 @@ async function again(it, quiet) {
       if (!it.trim) { it.src = null; it.png = null; } await ensure(it); harmonize(); await refresh(it); const now = shot(it.out); diff = 0; const cell = new Array(9).fill(0); for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - was[i]), Math.abs(now[i + 1] - was[i + 1]), Math.abs(now[i + 2] - was[i + 2])) > 22) { diff++; const p = i / 4; cell[Math.min(2, p / 240 / 107 | 0) * 3 + (p % 240 / 80 | 0)]++; }
       spot = ['en haut à gauche', 'en haut au milieu', 'en haut à droite', 'à gauche', 'au centre', 'à droite', 'en bas à gauche', 'en bas au milieu', 'en bas à droite'][cell.indexOf(Math.max(...cell))]; // où l'image a le plus changé
     }
-    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); if (!quiet) toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Je ne trouve rien d\'autre à corriger. S\'il reste un défaut, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
+    for (const o of items.filter(i => i.done && i.stale)) { await refresh(o); await save(o); } await save(it); moved = diff >= 40 && (it.flat || scene !== 'auto'); if (!quiet) toast(!it.flat && scene === 'auto' ? 'Je ne reconnais pas de mur sur cette photo : le fond reste d\'origine' : diff < 40 ? 'Je ne trouve rien d\'autre à corriger. S\'il reste un défaut, efface-le avec la Gomme' : `${WAYS[it.how]} : changé surtout ${spot}`, 4500);
   } catch (e) { toast('Échec : ' + e.message, 5000); }
   busy = false; status(''); stop(); $('#vStage').classList.remove('redo'); draw(); if (E === it) { mark(false); vue.redraw(it.out); sync(); }
+  return moved;
 }
 function status(t, p) { $('#decStatus').hidden = !t; $('#decStatusText').textContent = t; $('#decBar').style.width = (p ? p * 100 : 0) + '%'; $('#decBar').parentNode.hidden = !p; }
 function draw() {
@@ -403,30 +412,31 @@ reponse : une ou deux phrases simples en français, en tutoyant, sans promettre 
 const small = (img, max) => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); const d = c.toDataURL('image/jpeg', .8).split(',')[1]; c.width = 0; return { inlineData: { mimeType: 'image/jpeg', data: d } }; };
 const lim = (v, a, b) => Math.min(b, Math.max(a, v)), has = v => typeof v === 'number' && Number.isFinite(v);
 async function correct(text, past) {
-  if (moving || busy) throw new Error('Encore un instant, les photos se terminent');
+  for (let t = 0; (moving || busy || items.some(i => !i.done && !i.err)) && t < 600; t++) await new Promise(r => setTimeout(r, 500)); // les photos se terminent : le chat patiente
+  if (moving || busy) throw new Error('Les photos ne sont pas encore prêtes, redemande dans un instant.');
   const list = items.filter(i => i.done), sent = list.slice(0, 8), parts = []; if (!list.length) throw new Error('Ajoute d\'abord une photo.');
   for (const [i, it] of sent.entries()) { parts.push({ text: `Photo ${i + 1}, résultat :` }, small(await picture(it), 900)); const s = await toCanvas(it.f, 800); parts.push({ text: `Photo ${i + 1}, original :` }, small(s, 800)); s.width = 0; }
   const I = { type: 'INTEGER' }, zone = { type: 'ARRAY', items: { type: 'OBJECT', properties: { box_2d: { type: 'ARRAY', items: I } }, required: ['box_2d'] } };
   parts.push({ text: `Décor : ${scene === 'auto' ? 'automatique' : scene === 'photo' ? 'fond d\'origine gardé (seuls lumiere, chaleur et version agissent)' : 'choisi par la vendeuse'}\nÉtat actuel : ${JSON.stringify(sent.map((it, i) => ({ numero: i + 1, lumiere: it.o.light, chaleur: it.o.warm, ombre: it.o.shadow, taille: Math.round(it.o.size * 100), place: it.mode, version: it.raw ? 'originale' : 'embellie' })))}\nÉchanges précédents : ${JSON.stringify(past)}\nDemande : ${text}` });
   const o = await call({ system: FIXER, temperature: .2, max: 3000, parts, required: ['reponse', 'photos'], props: { reponse: { type: 'STRING' }, photos: { type: 'ARRAY', items: { type: 'OBJECT', required: ['numero'], properties: { numero: I, lumiere: I, chaleur: I, ombre: I, taille: I, droite: I, bas: I, place: { type: 'STRING', enum: ['origine', 'pend', 'pose'] }, version: { type: 'STRING', enum: ['embellie', 'originale'] }, regenerer: { type: 'BOOLEAN' }, gomme: zone, rendre: zone } } } } });
   if (moving || busy) throw new Error('Les photos changent en ce moment, redemande dans un instant.');
-  const jobs = (Array.isArray(o.photos) ? o.photos : []).map(p => [sent[p.numero - 1], p]).filter(([it]) => it && items.includes(it)), old = [], failed = []; let skipped = 0, back = 0;
+  const jobs = (Array.isArray(o.photos) ? o.photos : []).map(p => [sent[p.numero - 1], p]).filter(([it]) => it && items.includes(it)), old = [], failed = []; let skipped = 0; const same = []; // photos que le nouvel essai n'a pas améliorées
   for (const [it, p] of jobs) {
     if (old.some(q => q[0] === it)) continue; old.push([it, { ...state(it), how: it.how }]);
     try {
-      if (p.regenerer && scene !== 'photo') { await again(it, true); continue; }
+      if (p.regenerer && scene !== 'photo') { if (!await again(it, true)) same.push(sent.indexOf(it) + 1); continue; }
       busy = true; await ensure(it); it.hist.push(state(it)); it.raw = p.version === 'originale';
       if (p.version === 'embellie') { Object.assign(it, { hand: false, touch: false, strokes: [] }); Object.assign(it.o, DEF); if (it.box) place(it, it.close || it.hung ? 'origine' : 'pend'); harmonize(); }
       if (has(p.lumiere)) it.o.light = lim(p.lumiere, -30, 60); if (has(p.chaleur)) { it.o.warm = lim(p.chaleur, -60, 100); it.hand = true; } if (has(p.ombre)) it.o.shadow = lim(p.ombre, 0, 100);
       if (it.box && !bare(it)) {
         if (['origine', 'pend', 'pose'].includes(p.place)) { it.touch = true; place(it, p.place); } if (has(p.taille)) { it.touch = true; it.o.size = lim(p.taille, 30, 180) / 100; }
         for (const [k, v] of [['dx', p.droite], ['dy', p.bas]]) if (has(v) && v) { it.touch = true; it.o[k] = lim(it.o[k] + v / 100, -1, 1); }
-        for (const [t, a] of [['erase', p.gomme], ['restore', p.rendre]]) for (const z of (Array.isArray(a) ? a : []).slice(0, 12)) { const g = t === 'restore' && giveBack(it, old[old.length - 1][1].o, z.box_2d); if (g) { it.strokes = [...it.strokes, ...g]; back++; continue; } const s = zoneStroke(it, old[old.length - 1][1].o, z.box_2d, t); s ? it.strokes = [...it.strokes, s] : skipped++; }
+        for (const [t, a] of [['erase', p.gomme], ['restore', p.rendre]]) for (const z of (Array.isArray(a) ? a : []).slice(0, 12)) { const g = t === 'restore' && giveBack(it, old[old.length - 1][1].o, z.box_2d); if (g) { it.strokes = [...it.strokes, ...g]; continue; } const s = zoneStroke(it, old[old.length - 1][1].o, z.box_2d, t); s ? it.strokes = [...it.strokes, s] : skipped++; }
       }
       paintMask(it); it.art = it.plain = null; await refresh(it); await save(it); await trim();
     } catch (e) { failed.push(e.message); } finally { if (busy) { busy = false; status(''); } }
   }
-  draw(); let say = o.reponse || 'C\'est fait.'; if (skipped) say += ' Une zone était trop grande pour être corrigée sans risque : fais-la au doigt avec Retoucher.'; if (failed.length) say += ' Échec : ' + failed[0];
+  draw(); let say = o.reponse || 'C\'est fait.'; if (skipped) say += ' Une zone était trop grande pour être corrigée sans risque : fais-la au doigt avec Retoucher.'; if (same.length) say += ` Mais le nouvel essai n'a rien changé sur ${same.length > 1 ? 'les photos ' + same.join(', ') : 'la photo ' + same[0]} : l'app ne sait pas la corriger seule.`.replace(same.length > 1 ? 'la corriger' : '', same.length > 1 ? 'les corriger' : ''); if (failed.length) say += ' Échec : ' + failed[0];
   return { text: say, undo: old.length ? async () => {
     if (moving || busy) throw new Error('Encore un instant, les photos se terminent'); busy = true;
     try { for (const [it, { how, ...st }] of old) { if (!items.includes(it)) continue; if ((it.how || 0) !== (how || 0)) Object.assign(it, { how, mask: null, base: null, limb: null, front: null }); Object.assign(it, st, { o: { ...st.o }, strokes: st.strokes.slice(), art: null, plain: null }); await ensure(it); it.mode = st.mode; Object.assign(it.o, st.o); paintMask(it); await refresh(it); await save(it); await trim(); } }
