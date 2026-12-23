@@ -297,6 +297,12 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
     const [l0, r0] = sideOf((c + d) >> 1), f = ((a + b) / 2 - l0) / (r0 - l0 + 1); if (f > .36 && f < .64) return false; // au milieu : boutonnière, bande, étiquette
     const [ch, li] = [median(r.px, i => dist(I1, i, B, i)[0]), median(r.px, i => dist(I1, i, B, i)[1])]; if (ch > .055 || li < -.38 || li > .24) return false;
     return median(r.px, i => { const [C, D] = dist(I1, i, F, i); return C * 3 + Math.abs(D); }) > .75; };
+  // l'analyse y voit l'article : ce n'est du mur que sous les bras inclinés d'un cintre. Sous un col ou sous sa barre, plus clair que le mur, c'est la doublure
+  const gapUnder = r => {
+    const top = new Map(); for (const p of r.px) { const x = p % w, y = p / w | 0; if (!top.has(x) || y < top.get(x)) top.set(x, y); }
+    let wood = 0, hi = h, lw = 0; for (const [x, y] of top) { hi = Math.min(hi, y); lw = Math.max(lw, y); let v = -1; for (let k = 4; k < 9 && v < 0; k++) { const q = (y - k) * w + x; if (q >= 0 && I1[0][q] > I1[2][q] * 1.35 + 12) v = q; } if (v >= 0) wood++; }
+    const l = median(r.px, i => dist(I1, i, B, i)[1]);
+    return hi < h * .35 && wood > top.size * .5 && lw - hi > top.size * .18 && l < .14; };
   for (const r of list) {
     if (r.n < 6) continue; let open = 0, up = [], dn = [], net = 0; const on = new Set(r.px);
     for (const p of r.px) { const x = p % w; if ((x && !keep[p - 1]) || (x < w - 1 && !keep[p + 1]) || (p >= w && !keep[p - w]) || (p + w < n && !keep[p + w])) open++; if (lo[p] < .5) net++; if (!on.has(p - w) && p >= 7 * w) up.push(p - 6 * w); if (!on.has(p + w) && p + 7 * w < n) dn.push(p + 6 * w); }
@@ -305,7 +311,7 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
     // jour fermé : le dessus et le dessous sont deux objets différents (cintre puis article), et le grain est celui du mur
     const mid = (l, f) => l.map(f).sort((a, b) => a - b)[l.length >> 1], tone = l => [0, 1, 2].map(k => mid(l, p => I1[k][p])), L = c => .3 * c[0] + .59 * c[1] + .11 * c[2];
     let two = false; if (up.length > 5 && dn.length > 5) { const a = tone(up), b = tone(dn), c = tone([...r.px]), d = (p, q) => Math.hypot(...[0, 1, 2].map(k => p[k] / (L(p) + 10) - q[k] / (L(q) + 10))) * 3 + Math.abs(Math.log((L(p) + 10) / (L(q) + 10))); two = d(a, b) > .35 && d(a, c) > .3 && d(b, c) > .3; }
-    const flat = median(r.px, i => tx[i]) < grain * 1.6 + .02; if (r.n > 60 && r.n < n * .03 && flat && (two || net > .6)) { r.hole = true; out.push(r); }
+    r.two = two; const flat = median(r.px, i => tx[i]) < grain * 1.6 + .02; if (r.n > 60 && r.n < n * .03 && flat && ((net > .6 && median(r.px, i => hi[i]) < .5) || (r.under = gapUnder(r)))) { r.hole = true; out.push(r); }
  else for (const p of r.px) if (p > low) inside++;
   }
   // tissu à motifs : ses couleurs varient beaucoup d'un point à l'autre, un motif clair ressemble au mur
@@ -335,11 +341,11 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
   }
   for (const r of out) {
     if (r.hole) { // on part du milieu du jour et on s'arrête au premier contour
-      if (mimic && !print && r.net < .6) continue; const on = new Uint8Array(n), got = new Uint8Array(n), st = []; for (const p of r.px) on[p] = 1;
+      if (mimic && !print && r.net < .6 && !r.under) continue; const loose = r.under && !r.two, on = new Uint8Array(n), got = new Uint8Array(n), st = []; for (const p of r.px) on[p] = 1;
       // juste sous le cintre, c'est forcément du mur : ce haut donne la teinte exacte à suivre
-      const rows = [...r.px].sort((p, q) => p - q), head = rows.slice(0, Math.max(30, rows.length * .3 | 0)), ref = [0, 1, 2].map(k => [median(head, i => I1[k][i])]), near = i => { const [c, l] = dist(I1, i, ref, 0); return c < (print ? .028 : .06) && Math.abs(l) < (print ? .11 : .35); };
-      for (const p of head) if (near(p)) { got[p] = 1; st.push(p); }
-      while (st.length) { const p = st.pop(); for (const v of [p - 1, p + 1, p - w, p + w]) if (on[v] && !got[v] && near(v) && Math.abs(L1[v] - L1[p]) < (print ? 6 : 14)) { got[v] = 1; st.push(v); } }
+      const rows = [...r.px].sort((p, q) => p - q), head = rows.slice(0, Math.max(30, rows.length * .3 | 0)), ref = [0, 1, 2].map(k => [median(head, i => I1[k][i])]), near = i => { const [c, l] = dist(I1, i, ref, 0); return c < (print && !loose ? .028 : .06) && Math.abs(l) < (print && !loose ? .11 : .35); };
+      for (const p of loose ? r.px : head) if (loose || near(p)) { got[p] = 1; st.push(p); }
+      while (st.length) { const p = st.pop(); for (const v of [p - 1, p + 1, p - w, p + w]) if (on[v] && !got[v] && near(v) && Math.abs(L1[v] - L1[p]) < (print && !loose ? 6 : 14)) { got[v] = 1; st.push(v); } }
       for (const p of r.px) if (got[p]) cut[p] = 1; continue;
     }
     // zone ouverte : fine comme un liseré ou un interstice ; large, il faut que l'analyse soit d'accord
@@ -354,6 +360,32 @@ function tidy({ keep, limb, thin, w, h, I, I1, tx, grain, lo, hi }) {
   if (!mimic) for (let t = 0; t < 7; t++) { const add = []; for (let i = w; i < n - w; i++) { if (!art[i] || cut[i] || spare(i) || wire[i] > .2 || apart(i) < .5 || !(cut[i - 1] || cut[i + 1] || cut[i - w] || cut[i + w]) || by[i] < .004) continue; const q = [i - 1, i + 1, i - w, i + w].find(v => cut[v]); if (Math.abs(L1[i] - L1[q]) > 22) continue; const [c, l] = dist(I1, i, B, i), [C, D] = dist(I1, i, F, i); if (c < .11 && Math.abs(l) < .6 && c * 3 + Math.abs(l) < (C * 3 + Math.abs(D)) * .55) add.push(i); } if (!add.length) break; for (const i of add) cut[i] = 1; }
   for (let i = 0; i < n; i++) if (cut[i]) keep[i] = 0;
   shade();
+  // sous les bras du cintre, le mur va jusqu'aux bords francs : bois au-dessus, courbe du col au-dessous. Courbe douteuse : on n'étend pas
+  const sureUnder = new Uint8Array(n);
+  // coin de mur entre un bras du cintre et le bord haut de la photo, resté parce que l'analyse y voyait l'article
+  const oak = v => I1[0][v] / (I1[2][v] + 8) > 1.45 && L1[v] > 90;
+  for (const r of regions(map(i => { if (!art[i] || !keep[i] || i > n * .35 || tx[i] > grain * 1.3 + .02 || oak(i)) return 0; const [c, l] = dist(I1, i, B, i); return c < .14 && l > -.9 && l < .14 ? 1 : 0; }), w, h).list) {
+    if (r.n < 150 || r.n > n * .03 || r.top > 1) continue; const rows = new Set(), wood = new Set(); for (const p of r.px) { const x = p % w, y = p / w | 0; rows.add(y); for (const k of [-9, -7, -5, 5, 7, 9]) if (x + k >= 0 && x + k < w && oak(p + k)) wood.add(y); }
+ if (wood.size > 12 && wood.size > rows.size * .35) for (const p of r.px) { keep[p] = 0; cut[p] = 1; sureUnder[p] = 1; }
+  }
+  for (let pass = 0; pass < 3; pass++) for (const r of regions(map(i => keep[i] ? 0 : 1), w, h).list) {
+    if (r.n < 200 || r.n > n * .03 || !gapUnder(r)) continue; const on = new Uint8Array(n), more = [], st = [...r.px], mL = median(r.px, i => L1[i]), tone = v => I1[0][v] / (I1[2][v] + 8), wood = Math.max(1.4, median(r.px, tone) * 1.3), dark = (v, f = .5) => L1[v] < mL * f || tone(v) > wood;
+    const top = new Map(); for (const p of r.px) { on[p] = 1; const x = p % w, y = p / w | 0; if (!top.has(x) || y < top.get(x)) top.set(x, y); } const wd = top.size, mx = [...top.keys()].reduce((t, x) => t + x, 0) / wd;
+    let pts = []; for (const [x, y] of top) for (let k = 2; k < wd * .8 && y + k < h; k++) if (dark((y + k) * w + x, .62)) { pts.push([(x - mx) / wd, y + k]); break; }
+    // courbe qui passe par le plus de points ; une étiquette donne des points plus bas, jamais plus hauts
+    let f = null, hit = 0, over = 0; const S = []; for (let k = 0; k < 14; k++) S.push(pts[Math.round(k * (pts.length - 1) / 13)]);
+    if (pts.length > 25) for (let i = 0; i < 12; i++) for (let j = i + 1; j < 13; j++) for (let k = j + 1; k < 14; k++) {
+      const [A, C, D] = [S[i], S[j], S[k]].map(v => v); if (Math.abs(D[0] - A[0]) < .45) continue; const p = (C[1] - A[1]) / (C[0] - A[0]), q = ((D[1] - A[1]) / (D[0] - A[0]) - p) / (D[0] - C[0]), g = u => A[1] + p * (u - A[0]) + q * (u - A[0]) * (u - C[0]); if (!Number.isFinite(q)) continue;
+      let c = 0, o = 0; for (const [u, y] of pts) { const e = y - g(u); if (Math.abs(e) < 3) c++; else if (e < 0) o++; } if (c - o > hit - over) { f = g; hit = c; over = o; } }
+ if (!f || hit < wd * .42 || over > wd * .1) continue; const ref = [0, 1, 2].map(k => [median(r.px, i => I1[k][i])]);
+    const clear = median(r.px, i => hi[i]) < .3, good = new Set(pts.filter(([u, y]) => Math.abs(y - f(u)) < 3).map(([u]) => Math.round(u * wd + mx))), deep = new Map(), floor = x => deep.has(x) ? deep.get(x) : f((x - mx) / wd) + (good.has(x) ? .5 : -1.5), arm = v => { for (let k = 0, q = v; k < wd && q >= 0; k++, q -= w) if (tone(q) > wood) return true; else if (L1[q] < mL * .5) { for (let j = 1; j < 9 && q - j * w >= 0; j++) if (tone(q - j * w) > wood) return true; return false; } return false; }; // le bras du cintre doit être juste au-dessus
+    // vers un bout du cintre, le col peut descendre plus que la courbe : on le suit s'il est continu jusqu'à ce bout
+    { const cols = pts.map(([u, y]) => [Math.round(u * wd + mx), y]).sort((a, b) => a[0] - b[0]); for (const q of [cols, [...cols].reverse()]) { const run = []; for (const c of q) { if (run.length && (Math.abs(c[1] - run[run.length - 1][1]) > 3 || Math.abs(c[0] - run[run.length - 1][0]) > 3)) break; run.push(c); } if (run.length >= 12 && run.length < q.length * .7) for (const [x, y] of run) if (y > f((x - mx) / wd) + 1) deep.set(x, y); } }
+    while (st.length) { const p = st.pop(), x = p % w; for (const v of [x ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (v >= 0 && v < n && !on[v] && keep[v] && !(limb && limb[v]) && !thin[v] && (v / w | 0) < floor(v % w) && !dark(v) && !(clear && lo[v] > .5) && arm(v) && Math.abs(L1[v] - L1[p]) < 18 && dist(I1, v, I1, p)[0] < .06 && dist(I1, v, ref, 0)[0] < (L1[v] < mL * .92 ? .15 : L1[v] < mL * 1.12 ? .06 : .03)) { on[v] = 1; more.push(v); st.push(v); } }
+    if (more.length < r.n * 2.5) { for (const v of more) { keep[v] = 0; cut[v] = 1; } for (const p of [...r.px, ...more]) sureUnder[p] = 1; }
+  }
+  for (const r of regions(map(i => keep[i] ? 1 : 0), w, h, true).list) if (r.n < 60) { let t = 0; for (const p of r.px) t += sureUnder[p - 1] || sureUnder[p + 1] || sureUnder[p - w] || sureUnder[p + w] ? 1 : 0; if (t) for (const p of r.px) { keep[p] = 0; cut[p] = 1; } }
+  for (const r of out) if (r.under && !r.two && !r.px.some(p => sureUnder[p])) for (const p of r.px) if (cut[p]) { cut[p] = 0; keep[p] = 1; }
   // pointes et miettes laissées par la coupe
   const s = blur(keep, w, h, 1), c = blur(cut, w, h, 1); for (let i = 0; i < n; i++) if (c[i] > .05 && art[i] && s[i] < .4) keep[i] = 0;
 }

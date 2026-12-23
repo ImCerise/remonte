@@ -386,7 +386,7 @@ const free = { label: 'Repeindre mon mur, gratuit', run: async (text, past) => {
   addScene(blob, { name: nom, recette }, id).catch(e => toast('Échec : ' + e.message)); return { text: reponse, undo: unscene(id, was) };
 } };
 // --- chat sous les photos : Gemini regarde les résultats et règle les commandes de l'app, il ne repeint jamais l'article
-const FIXER = `Tu aides une vendeuse à corriger des photos de vêtements dont l'app a remplacé le fond. Tu reçois pour chaque photo le résultat, et parfois l'original. Tu ne modifies pas l'image toi-même : tu choisis des réglages.
+const FIXER = `Tu aides une vendeuse à corriger des photos de vêtements dont l'app a remplacé le fond. Tu reçois pour chaque photo le résultat, puis l'original. Tu ne modifies pas l'image toi-même : tu choisis des réglages.
 Pour chaque photo à corriger, donne un élément dans "photos" avec son numero et UNIQUEMENT les réglages à changer (valeurs absolues, l'état actuel est fourni) :
 - lumiere -30 à 60 ; chaleur -60 à 100 (0 = neutre) ; ombre 0 à 100.
 - taille 30 à 180 (100 = taille d'origine) ; droite et bas : déplacement en pourcentage de l'image, négatif pour gauche et haut.
@@ -394,8 +394,10 @@ Pour chaque photo à corriger, donne un élément dans "photos" avec son numero 
 - version : "embellie" remet les réglages de départ, "originale" montre la photo sans changement.
 - regenerer : true si le contour est mauvais, si un morceau de l'article, du cintre ou de la branche manque, ou si du vieux mur reste autour. Ne le combine pas avec d'autres réglages.
 - gomme : petites zones où il reste une tache ou un bout de vieux mur À CÔTÉ de l'article, box_2d = [haut, gauche, bas, droite] de 0 à 1000 sur l'image résultat. Jamais sur l'article, le cintre, le crochet ou la branche.
-- rendre : zones où un morceau de l'article a disparu et doit revenir, même format.
-Ne change jamais la couleur, la forme ou les défauts du vêtement : si on te le demande, refuse et explique que l'acheteur doit voir l'article réel.
+- rendre : zones où un morceau de l'article a disparu, a été troué ou a pris la couleur du décor, même format. L'app y remet les vrais pixels de l'original : c'est ainsi qu'on retrouve l'article réel. N'y mets pas les ouvertures où le décor est normal : sous les bras du cintre, entre une manche et le corps.
+L'app se trompe parfois : elle prend une partie claire de l'article (doublure, étiquette, col, motif) pour le mur et la remplace par le décor. Compare TOUJOURS le résultat à l'original avant de répondre. Si la vendeuse dit qu'une partie a changé de couleur, a disparu ou n'est pas comme sur l'original, crois-la : entoure chaque partie concernée, en entier, dans "rendre". Ne refuse jamais de rendre l'aspect d'origine.
+Ne refuse que si on te demande de donner au vêtement une couleur, une forme ou un état qu'il n'a PAS sur l'original : l'acheteur doit voir l'article réel.
+Si un essai précédent n'a pas suffi, n'essaie pas deux fois la même chose : passe de regenerer à rendre, ou l'inverse, et reconnais l'erreur de l'app.
 Le décor se change en haut de la page, pas ici. Si aucun réglage ne peut répondre, laisse "photos" vide et dis-le franchement.
 reponse : une ou deux phrases simples en français, en tutoyant, sans promettre que le résultat est parfait.`;
 const small = (img, max) => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); const d = c.toDataURL('image/jpeg', .8).split(',')[1]; c.width = 0; return { inlineData: { mimeType: 'image/jpeg', data: d } }; };
@@ -403,12 +405,12 @@ const lim = (v, a, b) => Math.min(b, Math.max(a, v)), has = v => typeof v === 'n
 async function correct(text, past) {
   if (moving || busy) throw new Error('Encore un instant, les photos se terminent');
   const list = items.filter(i => i.done), sent = list.slice(0, 8), parts = []; if (!list.length) throw new Error('Ajoute d\'abord une photo.');
-  for (const [i, it] of sent.entries()) { parts.push({ text: `Photo ${i + 1}, résultat :` }, small(await picture(it), 900)); if (sent.length < 5) { const s = await toCanvas(it.f, 700); parts.push({ text: `Photo ${i + 1}, original :` }, small(s, 700)); s.width = 0; } }
+  for (const [i, it] of sent.entries()) { parts.push({ text: `Photo ${i + 1}, résultat :` }, small(await picture(it), 900)); const s = await toCanvas(it.f, 800); parts.push({ text: `Photo ${i + 1}, original :` }, small(s, 800)); s.width = 0; }
   const I = { type: 'INTEGER' }, zone = { type: 'ARRAY', items: { type: 'OBJECT', properties: { box_2d: { type: 'ARRAY', items: I } }, required: ['box_2d'] } };
   parts.push({ text: `Décor : ${scene === 'auto' ? 'automatique' : scene === 'photo' ? 'fond d\'origine gardé (seuls lumiere, chaleur et version agissent)' : 'choisi par la vendeuse'}\nÉtat actuel : ${JSON.stringify(sent.map((it, i) => ({ numero: i + 1, lumiere: it.o.light, chaleur: it.o.warm, ombre: it.o.shadow, taille: Math.round(it.o.size * 100), place: it.mode, version: it.raw ? 'originale' : 'embellie' })))}\nÉchanges précédents : ${JSON.stringify(past)}\nDemande : ${text}` });
   const o = await call({ system: FIXER, temperature: .2, max: 3000, parts, required: ['reponse', 'photos'], props: { reponse: { type: 'STRING' }, photos: { type: 'ARRAY', items: { type: 'OBJECT', required: ['numero'], properties: { numero: I, lumiere: I, chaleur: I, ombre: I, taille: I, droite: I, bas: I, place: { type: 'STRING', enum: ['origine', 'pend', 'pose'] }, version: { type: 'STRING', enum: ['embellie', 'originale'] }, regenerer: { type: 'BOOLEAN' }, gomme: zone, rendre: zone } } } } });
   if (moving || busy) throw new Error('Les photos changent en ce moment, redemande dans un instant.');
-  const jobs = (Array.isArray(o.photos) ? o.photos : []).map(p => [sent[p.numero - 1], p]).filter(([it]) => it && items.includes(it)), old = [], failed = []; let skipped = 0;
+  const jobs = (Array.isArray(o.photos) ? o.photos : []).map(p => [sent[p.numero - 1], p]).filter(([it]) => it && items.includes(it)), old = [], failed = []; let skipped = 0, back = 0;
   for (const [it, p] of jobs) {
     if (old.some(q => q[0] === it)) continue; old.push([it, { ...state(it), how: it.how }]);
     try {
@@ -419,17 +421,31 @@ async function correct(text, past) {
       if (it.box && !bare(it)) {
         if (['origine', 'pend', 'pose'].includes(p.place)) { it.touch = true; place(it, p.place); } if (has(p.taille)) { it.touch = true; it.o.size = lim(p.taille, 30, 180) / 100; }
         for (const [k, v] of [['dx', p.droite], ['dy', p.bas]]) if (has(v) && v) { it.touch = true; it.o[k] = lim(it.o[k] + v / 100, -1, 1); }
-        for (const [t, a] of [['erase', p.gomme], ['restore', p.rendre]]) for (const z of (Array.isArray(a) ? a : []).slice(0, 12)) { const s = zoneStroke(it, old[old.length - 1][1].o, z.box_2d, t); s ? it.strokes = [...it.strokes, s] : skipped++; }
+        for (const [t, a] of [['erase', p.gomme], ['restore', p.rendre]]) for (const z of (Array.isArray(a) ? a : []).slice(0, 12)) { const g = t === 'restore' && giveBack(it, old[old.length - 1][1].o, z.box_2d); if (g) { it.strokes = [...it.strokes, ...g]; back++; continue; } const s = zoneStroke(it, old[old.length - 1][1].o, z.box_2d, t); s ? it.strokes = [...it.strokes, s] : skipped++; }
       }
       paintMask(it); it.art = it.plain = null; await refresh(it); await save(it); await trim();
     } catch (e) { failed.push(e.message); } finally { if (busy) { busy = false; status(''); } }
   }
-  draw(); let say = o.reponse || 'C\'est fait.'; if (skipped) say += ' Une zone était trop grande pour la gomme sans risquer d\'abîmer l\'article : fais-la au doigt avec Retoucher.'; if (failed.length) say += ' Échec : ' + failed[0];
+  draw(); let say = o.reponse || 'C\'est fait.'; if (skipped) say += ' Une zone était trop grande pour être corrigée sans risque : fais-la au doigt avec Retoucher.'; if (failed.length) say += ' Échec : ' + failed[0];
   return { text: say, undo: old.length ? async () => {
     if (moving || busy) throw new Error('Encore un instant, les photos se terminent'); busy = true;
     try { for (const [it, { how, ...st }] of old) { if (!items.includes(it)) continue; if ((it.how || 0) !== (how || 0)) Object.assign(it, { how, mask: null, base: null, limb: null, front: null }); Object.assign(it, st, { o: { ...st.o }, strokes: st.strokes.slice(), art: null, plain: null }); await ensure(it); it.mode = st.mode; Object.assign(it.o, st.o); paintMask(it); await refresh(it); await save(it); await trim(); } }
     finally { busy = false; status(''); draw(); }
   } : null };
+}
+// morceau de l'article remplacé par le décor : on rend le trou en entier, à sa forme exacte, sans ramener le vieux mur autour
+function giveBack(it, o, b) {
+  if (!Array.isArray(b) || b.length !== 4 || !b.every(has) || !it.mask) return null;
+  const w = 256, h = Math.round(w * it.src.height / it.src.width), n = w * h, c = canvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(it.mask, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data; c.width = 0;
+  const X = v => ((lim(v, 0, 1000) / 1000 - .5 - o.dx) / o.size + .5) * w, Y = v => ((lim(v, 0, 1000) / 1000 - .5 - o.dy) / o.size + .5) * h, m = w * .03, [y0, x0, y1, x1] = [Y(b[0]) - m, X(b[1]) - m, Y(b[2]) + m, X(b[3]) + m];
+  const seen = new Uint8Array(n), out = []; for (let s = 0; s < n; s++) {
+    if (seen[s] || d[s * 4 + 3] > 150) continue; const q = [s]; seen[s] = 1; let inside = 0, top = false;
+    for (let a = 0; a < q.length; a++) { const p = q[a], X = p % w, Y = p / w | 0; if (X >= x0 && X <= x1 && Y >= y0 && Y <= y1) inside++; if (!Y || !X || X === w - 1) top = true; for (const v of [X ? p - 1 : -1, X < w - 1 ? p + 1 : -1, p - w, p + w]) if (v >= 0 && v < n && !seen[v] && d[v * 4 + 3] <= 150) { seen[v] = 1; q.push(v); } }
+    if (top || q.length < 6 || q.length > n * .12 || inside < q.length * .7) continue; // le mur autour de l'article n'est pas un trou
+    const rows = new Map(); for (const p of q) { const Y = p / w | 0; if (!rows.has(Y)) rows.set(Y, []); rows.get(Y).push(p % w); }
+    for (const [Y, l] of rows) { l.sort((a, b) => a - b); let a = l[0]; for (let i = 1; i <= l.length; i++) if (l[i] !== l[i - 1] + 1) { out.push({ t: 'restore', w: 2.4 / w, p: [[(a - .5) / w, (Y + .5) / h], [(l[i - 1] + 1.5) / w, (Y + .5) / h]] }); a = l[i]; } }
+  }
+  return out.length ? out : null;
 }
 // zone donnée sur le résultat → trait de gomme dans le repère de la photo ; refusée au-delà de 6 % de l'image
 function zoneStroke(it, o, b, t) {
