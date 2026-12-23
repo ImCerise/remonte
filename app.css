@@ -94,8 +94,8 @@ dialog{border:0;color:inherit;width:100%;max-width:560px;margin:auto auto 0;padd
 @media(min-width:620px){main{max-width:620px;margin:auto}#tabs,.bar{max-width:590px;margin:auto}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .ebar .pill{padding:0 16px}.ebar .pill.sq{width:46px;padding:0;display:grid;place-items:center}.ebar{align-items:center}#edLeft{white-space:nowrap;font-weight:700;font-size:14px;margin:0 auto}
-.paper .ph label{margin:0;font-size:19px}.paper #info{background:#eef6f1;border-radius:18px;padding:13px 16px;margin-top:4px}.pair .second{background:#fff}
-#adFull .paper{padding:8px 20px 16px}#tpls{flex-wrap:nowrap;overflow-x:auto;margin:0 -20px;padding:2px 20px;scrollbar-width:none}#tpls::-webkit-scrollbar{display:none}#tpls .chip{flex:none}.paper #info{margin-top:0}
+.paper .ph label{margin:0;font-size:19px}.paper #info,.paper #mes,#holeList textarea{background:#eef6f1;border-radius:18px;padding:13px 16px;margin-top:4px}.pair .second{background:#fff}
+#adFull .paper{padding:8px 20px 16px}#tpls{flex-wrap:nowrap;overflow-x:auto;margin:0 -20px;padding:2px 20px;scrollbar-width:none}#tpls::-webkit-scrollbar{display:none}#tpls .chip{flex:none}.paper #info,.paper #mes{margin-top:0}
 .move{margin-top:22px}.move h3{margin:0}.move .pair{margin-top:10px}.move .second{flex:1;background:var(--l)}
 
 /* photo en grand */
@@ -144,3 +144,4 @@ input[type=search]{appearance:none;-webkit-appearance:none;display:block;width:1
 .tip{font-size:15px;margin:-4px 4px 14px}
 .read{display:grid;gap:2px;background:var(--m);border-radius:28px;padding:16px 20px;margin-bottom:12px;font-size:16px;overflow-wrap:anywhere}.read i{font-style:normal;font-weight:700;color:var(--bad)}
 .four label:has([data-key=matiere]){grid-column:1/-1}
+.four label:has(textarea){grid-column:1/-1}#holeList textarea{margin-top:6px}

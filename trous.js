@@ -2,6 +2,7 @@
 export const plain = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const HOLE = /\[([^[\]\n]{0,60})\]/g, EMPTY = /^\s*(?:a (?:completer|preciser|renseigner|verifier)\b.*|x+|\?+|\.{2,}|…|_+|taille.*|marque|couleur.*|matiere|composition.*|etat|genre|mesures?.*|longueur.*|)\s*$/;
 const SIZE = /aissel|longueur|largeur|hauteur|diametre|profondeur|manche|entrejambe|a plat|tour de|epaule/;
+export const isMeasure = h => /^(?:cm|mm)$/.test(h.unit || '') || SIZE.test(h.key);
 // nom du champ : les mots juste avant le trou
 function named(before) {
   const seg = before.replace(/\([^()]*\)/g, ' ').split(/ [-–—] |[,;()|/]/).pop().replace(/\[[^\]]*\]/g, ' '), i = seg.lastIndexOf(':'), tail = i >= 0 && seg.slice(i + 1).replace(/[^\p{L}\d]+/gu, ' ').trim(), raw = tail || (i >= 0 ? seg.slice(0, i) : seg);

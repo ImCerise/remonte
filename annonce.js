@@ -3,7 +3,8 @@ import { $, $$, el, icon, toast, pick, go, toCanvas, sheet, keep, drop, kept, on
 import { DEFAULT, apiKey, model, hasKey, call } from './gemini.js';
 import { chat } from './chat.js';
 import { brief, fix, measures, advise, text as sizes } from './taille.js';
-import { holes, fill, missing, warn } from './trous.js';
+import { holes, fill, missing, warn, isMeasure } from './trous.js';
+import * as mesures from './mesures.js';
 import * as tag from './etiquette.js';
 const LS = localStorage;
 let photos = [], editing = null, working = false;
@@ -33,7 +34,7 @@ export async function load(files, swap, id, ad) {
 let last = null;
 export const save = () => {
   if (!photos.length) return drop('ad');
-  const ad = { info: $('#info').value, mes: getMes(), title: $('#title').value, body: $('#body').value, last }; if (serie && (last || full())) saveAd(serie, ad).catch(() => {});
+  const ad = { info: $('#info').value, mes: $('#mes').value, title: $('#title').value, body: $('#body').value, last }; if (serie && (last || full())) saveAd(serie, ad).catch(() => {});
   return keep({ id: 'ad', kind: 'ad', ord: 0, photos: photos.map(p => p.url), ...ad, serie, from });
 };
 async function restore() {
@@ -54,28 +55,44 @@ function reset() {
   $('#adErr').hidden = true; $('#adOut').hidden = true; $('#adGo').hidden = false; $$('#adFull details').forEach(d => { d.open = false; }); last = null; draw(); save(); scrollTo(0, 0);
 }
 
-// --- mesures : quatre cases, ajoutées aux infos données à l'IA
-const MES = [{ id: 'mBust', k: 'bust', say: 'Aisselle à aisselle', unit: 'cm', re: /aissel/ }, { id: 'mLen', k: 'len', say: 'Longueur totale', unit: 'cm', re: /^longueur(?: totale)?$/ }, { id: 'mWaist', k: 'waist', say: 'Taille à plat', unit: 'cm', re: /taille a plat|largeur (?:de |a )?(?:la )?taille/ }, { id: 'mPaid', k: 'paid', say: 'Prix d\'achat', unit: '€' }];
-const getMes = () => Object.fromEntries(MES.map(m => [m.k, $('#' + m.id).value.trim()]));
-const putMes = v => { MES.forEach(m => { $('#' + m.id).value = v && v[m.k] || ''; }); hint(); };
-const full = () => [...MES.map(m => [m, ($('#' + m.id).value.match(/\d+(?:[.,]\d+)?/) || [])[0]]).filter(q => q[1]).map(([m, v]) => `${m.say} : ${v} ${m.unit}`), $('#info').value.trim()].filter(Boolean).join('\n');
+// --- mesures : un seul texte, collé tel quel
+const old = { bust: 'Aisselle à aisselle', len: 'Longueur totale', waist: 'Taille à plat', paid: 'Prix d\'achat' }; // cases de la version 13
+let seen = new Set();
+const mes = () => $('#mes').value.trim(), list = () => mesures.parse(mes()), note = () => { seen = new Set(list().map(mesures.id)); };
+const putMes = v => { $('#mes').value = typeof v === 'string' ? v : Object.entries(v || {}).filter(q => q[1] && old[q[0]]).map(([k, x]) => `${old[k]} : ${x} ${k === 'paid' ? '€' : 'cm'}`).join('\n'); note(); hint(); };
+const full = () => [mes(), $('#info').value.trim()].filter(Boolean).join('\n'), sized = () => [mesures.lines(list()), full()].filter(Boolean).join('\n');
 function hint() {
-  const m = measures(full()), p = $('#sizeHint'); p.hidden = !(m.bust || m.waist); if (p.hidden) return;
+  tall($('#mes')); const m = measures(sized()), p = $('#sizeHint'); p.hidden = !(m.bust || m.waist); if (p.hidden) return;
   p.replaceChildren(el('b', {}, 'Taille conseillée'), ...[['Femme', false], ['Homme', true]].map(([t, man]) => el('span', {}, `${t} : ${sizes(advise(m, { man }))}`)), ...(m.bust ? [el('i', {}, 'Coupe normale. L\'annonce s\'ajuste si la coupe est ample.')] : []));
 }
-// --- infos manquantes : le texte de départ garde ses trous, les cases les remplissent sans repasser par l'IA
+const tall = t => { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight, 100) + 'px'; };
+// mesures collées ou corrigées après coup : seules celles qui ont changé sont rangées dans l'annonce
+function commit() {
+  const news = list().filter(m => !seen.has(mesures.id(m))); note(); if (!news.length || !last || $('#adOut').hidden || working) return save();
+  let t = $('#title').value, b = mesures.place($('#body').value, news); const m = measures(mesures.lines(news));
+  if (m.bust || m.waist) {
+    const s = /femme|homme|mixte/.test(last.public || 'femme') && advise(measures(sized()), { loose: last.coupe === 'ample', man: last.public === 'homme' });
+    if (s) { t = fill(t, { conseillee: s.short }); b = fill(b, { conseillee: s.short }); } b = fix({ titre: t, description: b, public: last.public, coupe: last.coupe }, sized()).description;
+  }
+  $('#title').value = t; $('#body').value = b; setBase(); grow(); toast(news.length > 1 ? news.length + ' mesures ajoutées à l\'annonce' : 'Mesure ajoutée à l\'annonce'); return save();
+}
+// --- infos manquantes : le texte de départ garde ses trous, les cases les remplissent sans repasser par l'IA ; les mesures ont un seul carré
 let base = { t: '', b: '' }, vals = {};
 function setBase() {
-  base = { t: $('#title').value, b: $('#body').value }; vals = {}; const list = missing({ title: base.t, body: base.b }), box = $('#holeList'); $('#holes').hidden = !list.length;
-  box.replaceChildren(...list.map(h => { const i = el('input', { type: 'text', autocomplete: 'off', 'data-key': h.key, 'aria-label': h.label }); if (h.unit) i.inputMode = 'decimal'; i.oninput = () => { vals[h.key] = i.value; const m = MES.find(m => m.re && m.re.test(h.key)); if (m) { $('#' + m.id).value = i.value.replace(/\s*cm\s*$/i, ''); hint(); } apply(); }; i.onchange = save; return el('label', {}, h.label + (h.unit ? ` (${h.unit})` : ''), i); })); count();
+  base = { t: $('#title').value, b: $('#body').value }; vals = {}; const all = missing({ title: base.t, body: base.b }), want = all.filter(h => !isMeasure(h)), cm = all.filter(isMeasure), box = $('#holeList'), have = $$('label', box); $('#holes').hidden = !all.length;
+  if (cm.length) want.push({ key: 'mesures', label: 'Mesures (' + cm.map(h => h.label.toLowerCase()).join(', ') + ')', many: true });
+  have.filter(l => !want.some(h => h.key === l.dataset.key)).forEach(l => l.remove()); // les cases qui restent ne bougent pas : on peut passer de l'une à l'autre
+  for (const h of want) {
+    const l = have.find(l => l.dataset.key === h.key); if (l) { l.firstChild.textContent = h.label; if (!h.many) l.lastChild.value = ''; continue; }
+    const i = h.many ? el('textarea', { rows: '3', placeholder: 'Colle tes mesures ici', 'aria-label': h.label }) : el('input', { type: 'text', autocomplete: 'off', 'data-key': h.key, 'aria-label': h.label });
+    if (h.many) { i.value = $('#mes').value; i.oninput = () => { $('#mes').value = i.value; hint(); }; i.onchange = commit; } else { i.oninput = () => { vals[h.key] = i.value; apply(); }; i.onchange = save; }
+    const n = el('label', { 'data-key': h.key }, h.label, i), end = $('[data-key=mesures]', box); end && !h.many ? end.before(n) : box.append(n);
+  }
+  count();
 }
 const count = () => { const n = missing({ title: $('#title').value, body: $('#body').value }).length; $('#holeN').textContent = n || 'Complet'; $('#holes').classList.toggle('done', !n); };
-function apply() {
-  const some = !(vals.conseillee || '').trim() && Object.entries(vals).some(([k, v]) => v.trim() && MES.some(m => m.re && m.re.test(k))), s = some && last && /femme|homme|mixte/.test(last.public || 'femme') && advise(measures(full()), { loose: last.coupe === 'ample', man: last.public === 'homme' });
-  const all = s ? { ...vals, conseillee: s.short } : vals, titre = fill(base.t, all), hand = $('#holeList [data-key=conseillee]'); if (hand) hand.placeholder = s ? s.short : ''; let description = fill(base.b, all);
-  if (some && last) description = fix({ titre, description, public: last.public, coupe: last.coupe }, full()).description;
-  $('#title').value = titre; $('#body').value = description; grow(); count();
-}
+function apply() { $('#title').value = fill(base.t, vals); $('#body').value = fill(base.b, vals); grow(); count(); }
+
 // --- étiquettes : elles remplissent les cases encore vides, jamais une case déjà écrite
 const boxes = () => $$('#holeList input').filter(i => !i.value.trim());
 function useTags() {
@@ -95,8 +112,6 @@ async function labels(list) {
     last.etiquette = { ...last.etiquette, ...e }; showTags(); const n = useTags(); await save(); toast(n ? n + (n > 1 ? ' cases remplies' : ' case remplie') + ' avec l\'étiquette' : Object.keys(e).length ? 'Étiquette lue, aucune case à remplir' : 'Aucune étiquette lisible sur ces photos', 4000);
   } catch (e) { if (me === turn) toast('Étiquettes non lues. ' + e.message, 5000); }
 }
-// une mesure ajoutée après coup remplit aussi le trou correspondant
-function sync(m) { if ($('#adOut').hidden || !m.re) return; const i = $$('#holeList input').find(i => m.re.test(i.dataset.key)); if (!i) return; i.value = vals[i.dataset.key] = $('#' + m.id).value; apply(); }
 
 // --- modèles de description
 const own = () => { try { return JSON.parse(LS.getItem('remonte_tpls') || '[]'); } catch { return []; } }, squash = t => t.replace(/\s+/g, '').toLowerCase();
@@ -129,15 +144,15 @@ async function write() {
   if (!hasKey('écrire l\'annonce')) return;
   let late = []; working = true; $('#adErr').hidden = true; $$('.write').forEach(b => { b.disabled = true; b.classList.add('busy'); });
   try {
-    const sent = [...photos], info = full(), tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
+    const sent = [...photos], info = sized(), given = list(), tpl = tplBlock(), price = true, S = { type: 'STRING' }, A = { type: 'ARRAY', items: S }, num = { type: 'NUMBER' };
     const parts = photos.map(p => ({ inlineData: { mimeType: 'image/jpeg', data: p.b64 } }));
-    parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${info || 'aucune'}\nUn défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + brief(info) + tag.USE + (price ? PRICE : '') + tpl });
-    const o = await call({ system: tpl ? STRICT : SYSTEM, parts, max: 8000, temperature: tpl ? .2 : .7,
+    parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${full() || 'aucune'}\n${given.length ? `Mesures relevées, à reprendre toutes, une par ligne à l'endroit prévu pour les mesures, même si le modèle en montre moins, avec leur nom et leur valeur exacte :\n${mesures.lines(given)}\n` : ''}Un défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + brief(info) + tag.USE + (price ? PRICE : '') + tpl });
+    let o = await call({ system: tpl ? STRICT : SYSTEM, parts, max: 8000, temperature: tpl ? .2 : .7,
       props: { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } }, public: { type: 'STRING', enum: ['femme', 'homme', 'mixte', 'enfant', 'objet'] }, coupe: { type: 'STRING', enum: ['normale', 'ample', 'sans objet'] }, etiquette: tag.SHAPE, titre: S, description: S, defauts: A, a_verifier: A }, required: ['etiquette', 'public', 'coupe', 'titre', 'description', 'defauts', 'a_verifier'] });
-    o.etiquette = tag.clean(o.etiquette); show(fix(o, info), price); useTags(); save(); late = photos.filter(p => !sent.includes(p));
+    seen = new Set(given.map(mesures.id)); o.etiquette = tag.clean(o.etiquette); o = fix(o, info); o.description = mesures.place(o.description, given); show(o, price); useTags(); save(); late = photos.filter(p => !sent.includes(p));
   } catch (e) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; }
   working = false; $$('.write').forEach(b => { b.disabled = false; b.classList.remove('busy'); });
-  labels(late);
+  if (last) commit(); labels(late);
 }
 function show(o, price, quiet) {
   last = { prix: o.prix, defauts: o.defauts, a_verifier: o.a_verifier, public: o.public, coupe: o.coupe, etiquette: o.etiquette }; showTags();
@@ -172,7 +187,7 @@ async function rewrite(text, past) {
 export function init() {
   talk = chat($('#adChat'), { title: 'Modifier le texte', hint: 'Plus court, sans emoji…', send: rewrite });
   hear('serie', e => { if (!serie && from === e.from && photos.length) { serie = e.id; from = null; save(); } }); hear('detache', e => { if (from === e.from) from = null; });
-  $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = reset; $$('.write').forEach(b => { b.onclick = write; }); $('#body').oninput = () => { grow(); setBase(); }; $('#title').oninput = setBase; MES.forEach(m => { $('#' + m.id).oninput = () => { hint(); sync(m); }; $('#' + m.id).addEventListener('change', save); }); hint(); ['#info', '#title', '#body'].forEach(i => $(i).addEventListener('change', save)); onShow('annonce', grow);
+  $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = reset; $$('.write').forEach(b => { b.onclick = write; }); $('#body').oninput = () => { grow(); setBase(); }; $('#title').oninput = setBase; $('#mes').oninput = () => { hint(); const o = $('#holeList textarea'); if (o) o.value = $('#mes').value; }; $('#mes').onchange = commit; hint(); ['#info', '#title', '#body'].forEach(i => $(i).addEventListener('change', save)); onShow('annonce', () => { grow(); hint(); });
   $$('[data-copy]').forEach(b => { b.onclick = async () => { const f = $(b.dataset.copy); try { await navigator.clipboard.writeText(f.value); const m = holes(f.value); m.length ? toast(warn(m), 5000) : toast('Copié'); } catch { f.focus(); f.select(); toast('Texte sélectionné : touche Copier'); } }; });
   $('#tplEdit').onclick = () => openTpl(picked());
   $('#tplSave').onclick = () => {
