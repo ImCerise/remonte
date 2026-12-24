@@ -11,9 +11,11 @@
 <link rel="apple-touch-icon" href="icone-gilet.png">
 <link rel="icon" href="icone-gilet.png">
 <script>try{document.documentElement.dataset.theme=({galet:1,denim:1,soleil:1,minuit:1,cosmos:1,feu:1,eau:1,terre:1,air:1})[localStorage.remonte_theme]?localStorage.remonte_theme:'monstera'}catch(e){document.documentElement.dataset.theme='monstera'}</script>
+<script>/Android/i.test(navigator.userAgent)&&(document.head.insertAdjacentHTML('beforeend','<link rel="manifest" href="app.webmanifest">'),addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.installer=e}))</script>
 <link rel="stylesheet" href="app.css">
 <link rel="modulepreload" href="app.js">
 <link rel="modulepreload" href="apparence.js">
+<link rel="modulepreload" href="android.js">
 <link rel="modulepreload" href="lib.js">
 <link rel="modulepreload" href="trous.js">
 <link rel="modulepreload" href="sauvegarde.js">

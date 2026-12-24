@@ -260,3 +260,4 @@ html:is([data-theme=feu],[data-theme=eau]) .blob .twig.l{left:-4px;bottom:-4px;t
 .look[aria-pressed=true] .frame{box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--v)}.frame{display:block;position:relative;border-radius:18px;margin-bottom:9px}.frame .mini{margin:0;border-radius:18px}.mini i{border-radius:7px}.frame>svg{position:absolute;right:5px;top:5px;width:24px;height:24px;padding:3px;border-radius:50%;background:var(--v);color:var(--on);display:none}.look[aria-pressed=true] .frame>svg{display:block}
 /* fluidité : les petits dessins bougent sur leur propre couche et s'arrêtent sous une fenêtre */
 .fly,.fly svg{will-change:transform}html.lock .fly,html.lock .fly svg{animation-play-state:paused!important}
+#installGo{min-height:44px;background:var(--v);color:var(--on)}#s-home #install:has(#installGo){padding:0;background:none}

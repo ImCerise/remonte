@@ -18,10 +18,10 @@ export const icon = id => {
   u.setAttribute('href', '#i-' + id); s.setAttribute('aria-hidden', 'true'); s.append(u); return s;
 };
 let tt;
-// undo : ajoute un bouton Annuler au message
-export function toast(m, ms = 2800, undo) {
+// undo : ajoute un bouton au message, Annuler si `label` manque
+export function toast(m, ms = 2800, undo, label = 'Annuler') {
   const t = $('#toast'), top = $('dialog[open]') || document.body; if (t.parentNode !== top) { top.append(t); t.offsetWidth; } // visible au-dessus d'un panneau ouvert
-  t.replaceChildren(m); t.classList.toggle('act', !!undo); if (undo) t.append(el('button', { type: 'button', onclick: () => { t.classList.remove('show', 'act'); undo(); } }, 'Annuler')); t.classList.add('show');
+  t.replaceChildren(m); t.classList.toggle('act', !!undo); if (undo) t.append(el('button', { type: 'button', onclick: () => { t.classList.remove('show', 'act'); undo(); } }, label)); t.classList.add('show');
   clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show', 'act'), ms);
 }
 // Safari perd l'accès aux fichiers relus depuis sa base dès que la fiche est réécrite : on range les octets, et on refait un fichier en mémoire à la lecture.
@@ -77,9 +77,17 @@ export async function fit(blob) {
   const a = await sizeOf(blob); if (a && a <= AREA) return blob; const b = await createImageBitmap(blob), w = b.width, h = b.height; b.close && b.close();
   return w * h <= AREA ? blob : shrink(blob, Math.floor(Math.max(w, h) * Math.sqrt(AREA / (w * h))), .95);
 }
+// Chrome sur Android refuse plus de 10 fichiers ou 50 Mo à la fois : les photos partent alors en plusieurs envois
+const ANDROID = /Android/i.test(navigator.userAgent), MANY = 10, HEAVY = 48e6;
+async function shareLots(files, at = 0) {
+  let n = at, size = 0; while (n < files.length && n - at < MANY && (n === at || size + files[n].size <= HEAVY)) size += files[n++].size;
+  try { await navigator.share({ files: files.slice(at, n) }); } catch (e) { if (e.name !== 'AbortError') toast('Partage refusé par le téléphone', 60000, () => shareLots(files, at), 'Réessayer'); return false; }
+  if (n < files.length) toast(`${n} photos sur ${files.length}`, 120000, () => shareLots(files, n), 'La suite'); return true;
+}
 export async function share(blobs, name) {
   const files = blobs.map((b, i) => new File([b], `${name}_${i + 1}.jpg`, { type: 'image/jpeg' }));
   if (navigator.canShare && navigator.canShare({ files })) {
+    if (ANDROID) return shareLots(files);
     try { await navigator.share({ files }); return true; }
     catch (e) { if (e.name === 'AbortError') return false; if (e.name === 'NotAllowedError') { toast('Touche Partager encore une fois', 4500); return false; } }
   }

@@ -1,14 +1,15 @@
 // Fabriqué à chaque publication. L'app s'ouvre depuis le téléphone ; une version neuve n'est gardée que si tous ses fichiers sont arrivés intacts.
 const FILES = {
- "index.html": "da444394453b51ada8138c00f621d2734447ad334b20751e504032af24022f98",
- "app.css": "c47c83c45ea4abb82c194af5193baf742327e5d1a638b02d469f58b1ace43396",
+ "index.html": "fa2e8b8fdc0f125c73d43b603c1d519dff9d1f4bb3af54c79715ad2712e241c3",
+ "app.css": "5c5252c59fe602bb94c9ece58000956816f69374cf85ab704d13fa24e04bffcf",
  "icone-gilet.png": "df36ebeddf8ed24e6b661187ab57054698cd236139e8459c23cd9550abe49a41",
  "prompts.js": "1dd91ef919f740373607474d581cf1b6fb82db8a671b06db53f340f91c3783d8",
- "app.js": "c120b4f588196a5a0c1012cf82c2a1ba695ddfd3fe344b150b881a0ff036115c",
+ "app.js": "a6eb69b90e2fc4ac221ff1c1ac8e5900a07d0f7f4e7433fdda521e27b93beed9",
  "apparence.js": "7d3f8168967b7e605564acbec040d22476f3693c0d8974613ce345886144b6f1",
- "lib.js": "7d81a2d4d77ff0f14972b3d1bae211c3ea5ed20a33db4ea1de1640f919e79604",
+ "android.js": "05b19a7910eaf2c28a76babeee86b5d7566790d28027f4ff87eb897ab7059594",
+ "lib.js": "d53c17a19565ff5e91e1dffb55dfae2587d3dcfaf2e6e60ce997b65eec30b540",
  "trous.js": "98bd39e1d7de00599fb4368ef06a4b79db7dfeb3eeb6c1f93fa353ffc8c80254",
- "sauvegarde.js": "dc5c6b62ebffa4d3e911ff101d1f04e296a8f00028cbeae66f05710d69a685fd",
+ "sauvegarde.js": "7850218da52aee64dae79fb1b8bcbac3294283a8c3177d671f3ddac8ff554658",
  "crop.js": "ae85312b5de72785eca53d36f167c058376cc9f36129b90c180356041e85a1fa",
  "vue.js": "c527bd13de45771c0bbdb295a4c2196020023f4694ba7cb2dbd53bc503e0441f",
  "recadrer.js": "975440e6fba6e980754ef460623b2bbd6de63f014014ccb08223a03ff5b02adc",
@@ -42,7 +43,7 @@ const BACKS = {
  "fond-plante.jpg": "7249f5374d36",
  "fond-terre.jpg": "e35d9c228b4b"
 };
-const CACHE = 'remonte-505a9c47a6', BACK = 'remonte-fonds', BASE = new URL('./', location.href).pathname;
+const CACHE = 'remonte-785264b9f7', BACK = 'remonte-fonds', BASE = new URL('./', location.href).pathname;
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 self.addEventListener('install', e => e.waitUntil((async () => {
   try {

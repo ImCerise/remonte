@@ -1,4 +1,5 @@
 import * as looks from './apparence.js';
+import * as android from './android.js';
 import { $, $$, el, icon, go, onShow, listSeries, openSeries, nameSeries, dropSeries, seriesCard, titleOf, saveAd, share, toast, toCanvas, toBlob, canvas, pick, createSeries, reorder, setPublished, leaveDecor, shrink, setOff, patchSeries, hear } from './lib.js';
 import { missing, holes, warn, plain } from './trous.js';
 import * as backup from './sauvegarde.js';
@@ -142,7 +143,7 @@ leaveDecor().then(n => { if (n && !$('#s-series').hidden) drawSeries(); }).catch
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => looks.keepBack()); navigator.serviceWorker.ready.then(() => setTimeout(looks.keepBack, 1500)).catch(() => {}); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 // --- mise à jour : l'iPhone garde l'app ouverte en mémoire, on compare donc sa version à celle en ligne à chaque retour
-const VERSION = '16';
+const VERSION = '17';
 let next = '';
 const at = () => !$('#s-home').hidden && $('#viewer').hidden && $('#cropEditor').hidden && !$('dialog[open]') && !ad.busy() && !crop.busy() && !adding;
 const renew = () => { try { if (sessionStorage.remonte_maj === next) return; sessionStorage.remonte_maj = next; } catch { return; } location.reload(); };
@@ -162,4 +163,4 @@ async function check() {
 $('#version').textContent = 'Version ' + VERSION;
 $('#renew').onclick = () => { if (ad.busy() || crop.busy() || adding) return toast('Encore un instant, un travail est en cours'); try { delete sessionStorage.remonte_maj; } catch { /* rien */ } renew(); };
 document.addEventListener('visibilitychange', check); addEventListener('pageshow', e => { if (e.persisted) check(); }); setTimeout(check, 3000);
-go('home');
+go('home'); android.init();

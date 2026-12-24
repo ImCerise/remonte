@@ -1,5 +1,6 @@
 // Sauvegarde des séries dans un fichier zip ordinaire : les photos restent lisibles même sans l'app
 import { $, el, sheet, toast, series, seriesCard, listSeries, putBack, titleOf } from './lib.js';
+const ANDROID = /Android/i.test(navigator.userAgent); // Chrome y interdit le partage d'un zip : il est téléchargé
 const LS = localStorage, PART = 150e6, enc = new TextEncoder(), dec = new TextDecoder();
 const TAB = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 3988292384 ^ n >>> 1 : n >>> 1; return n; });
 const crc = b => { let c = -1; for (let i = 0; i < b.length; i++) c = TAB[(c ^ b[i]) & 255] ^ c >>> 8; return (c ^ -1) >>> 0; };
@@ -55,13 +56,13 @@ export function init(after) {
   const reset = () => { run++; ids = []; at = part = 0; file = null; send.hidden = true; go.hidden = false; lock(false); say(last()); };
   async function prepare() {
     const me = run; lock(true); send.hidden = true; go.hidden = false;
-    try { const r = await pack(ids, at, i => me === run && say(`Préparation : article ${i + 1} sur ${ids.length}`)); if (me !== run) return; at = r.next; part++; file = new File([r.file], `Remonte ${new Date().toISOString().slice(0, 10)}${part > 1 || at < ids.length ? ' partie ' + part : ''}.zip`, { type: 'application/zip' }); lock(false); go.hidden = true; send.hidden = false; say(`${at < ids.length || part > 1 ? `Partie ${part} prête` : many(ids.length) + (ids.length > 1 ? ' prêts' : ' prêt')} (${Math.max(1, Math.round(file.size / 1e6))} Mo). Choisis « Enregistrer dans Fichiers », puis iCloud Drive.${r.lost ? ' ' + many(r.lost) + ' illisible' + (r.lost > 1 ? 's' : '') + '.' : ''}`); }
+    try { const r = await pack(ids, at, i => me === run && say(`Préparation : article ${i + 1} sur ${ids.length}`)); if (me !== run) return; at = r.next; part++; file = new File([r.file], `Remonte ${new Date().toISOString().slice(0, 10)}${part > 1 || at < ids.length ? ' partie ' + part : ''}.zip`, { type: 'application/zip' }); lock(false); go.hidden = true; send.hidden = false; say(`${at < ids.length || part > 1 ? `Partie ${part} prête` : many(ids.length) + (ids.length > 1 ? ' prêts' : ' prêt')} (${Math.max(1, Math.round(file.size / 1e6))} Mo). ${ANDROID ? 'Il ira dans Téléchargements. Copie-le ensuite dans Google Drive.' : 'Choisis « Enregistrer dans Fichiers », puis iCloud Drive.'}${r.lost ? ' ' + many(r.lost) + ' illisible' + (r.lost > 1 ? 's' : '') + '.' : ''}`); }
     catch { if (me === run) { reset(); say('Sauvegarde impossible : le téléphone manque de place ou de mémoire.'); } }
   }
   go.onclick = async () => { if (busy) return; lock(true); const all = await listSeries().catch(() => []); if (!all.length) { reset(); return say('Aucun article à sauvegarder.'); } ids = all.map(s => s.id); at = part = 0; await prepare(); };
   send.onclick = async () => {
     if (!file) return;
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') say('L\'envoi a échoué, touche encore une fois.'); return; } }
+    if (!ANDROID && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') say('L\'envoi a échoué, touche encore une fois.'); return; } }
     else { const a = el('a', { download: file.name }); a.href = URL.createObjectURL(file); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     if (at < ids.length) return prepare(); LS.setItem('remonte_sauve', Date.now()); reset(); toast('Sauvegarde terminée');
   };
