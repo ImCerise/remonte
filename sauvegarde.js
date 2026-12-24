@@ -25,7 +25,7 @@ export async function unzip(file) {
     if (f.how) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(); if (crc(new Uint8Array(b)) !== f.crc) throw new Error('Fichier abîmé'); return b;
   } };
 }
-const tpls = () => { try { return JSON.parse(LS.getItem('remonte_tpls') || '[]'); } catch { return []; } };
+const tpls = () => { try { const a = JSON.parse(LS.getItem('remonte_tpls') || '[]'); return Array.isArray(a) ? a.filter(Boolean) : []; } catch { return []; } };
 const clean = s => s.replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 50) || 'Article';
 // remplit un zip à partir de la série `i`, s'arrête quand il est assez gros ; rend la position suivante
 export async function pack(ids, i, tell, limit = PART) {
@@ -55,7 +55,7 @@ export function init(after) {
   const reset = () => { run++; ids = []; at = part = 0; file = null; send.hidden = true; go.hidden = false; lock(false); say(last()); };
   async function prepare() {
     const me = run; lock(true); send.hidden = true; go.hidden = false;
-    try { const r = await pack(ids, at, i => me === run && say(`Préparation : article ${i + 1} sur ${ids.length}`)); if (me !== run) return; at = r.next; part++; file = new File([r.file], `Remonte ${new Date().toISOString().slice(0, 10)}${part > 1 || at < ids.length ? ' partie ' + part : ''}.zip`, { type: 'application/zip' }); lock(false); go.hidden = true; send.hidden = false; say(`${at < ids.length || part > 1 ? `Partie ${part} prête` : many(ids.length) + (ids.length > 1 ? ' prêtes' : ' prête')} (${Math.max(1, Math.round(file.size / 1e6))} Mo). Choisis « Enregistrer dans Fichiers », puis iCloud Drive.${r.lost ? ' ' + many(r.lost) + ' illisible' + (r.lost > 1 ? 's' : '') + '.' : ''}`); }
+    try { const r = await pack(ids, at, i => me === run && say(`Préparation : article ${i + 1} sur ${ids.length}`)); if (me !== run) return; at = r.next; part++; file = new File([r.file], `Remonte ${new Date().toISOString().slice(0, 10)}${part > 1 || at < ids.length ? ' partie ' + part : ''}.zip`, { type: 'application/zip' }); lock(false); go.hidden = true; send.hidden = false; say(`${at < ids.length || part > 1 ? `Partie ${part} prête` : many(ids.length) + (ids.length > 1 ? ' prêts' : ' prêt')} (${Math.max(1, Math.round(file.size / 1e6))} Mo). Choisis « Enregistrer dans Fichiers », puis iCloud Drive.${r.lost ? ' ' + many(r.lost) + ' illisible' + (r.lost > 1 ? 's' : '') + '.' : ''}`); }
     catch { if (me === run) { reset(); say('Sauvegarde impossible : le téléphone manque de place ou de mémoire.'); } }
   }
   go.onclick = async () => { if (busy) return; lock(true); const all = await listSeries().catch(() => []); if (!all.length) { reset(); return say('Aucun article à sauvegarder.'); } ids = all.map(s => s.id); at = part = 0; await prepare(); };

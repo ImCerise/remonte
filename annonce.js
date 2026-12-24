@@ -1,5 +1,5 @@
 /* global SYSTEM, STRICT, TPL_ONE, TPL_MULTI, BUILT, OLD_MIEN */
-import { $, $$, el, icon, toast, pick, go, shrink, sheet, keep, drop, kept, onShow, saveAd, hear, tell, newId, newPid, patchSeries, seriesCard, titleOf } from './lib.js';
+import { $, $$, el, icon, toast, pick, go, shrink, sheet, keep, drop, kept, onShow, saveAd, hear, tell as warnAll, newId, newPid, patchSeries, seriesCard, titleOf } from './lib.js';
 import { DEFAULT, apiKey, model, hasKey, call, inline } from './gemini.js';
 import { chat } from './chat.js';
 import { brief, fix, measures, advise, text as sizes } from './taille.js';
@@ -21,19 +21,23 @@ let serie = null, talk = null;
 const MANY = 12; let back = Promise.resolve(); // annonce retrouvée à l'ouverture de l'app
 // photos ajoutées ici ; elles rejoignent la série, créée au besoin
 export async function load(files) {
-  go('annonce'); await back; const me = turn, id = serie = serie || newId(), fresh = [], put = [];
+  go('annonce'); await back; loading++; try { await take1(files); } finally { loading--; }
+}
+let loading = 0;
+async function take1(files) {
+  const me = turn, id = serie = serie || newId(), fresh = [], put = [];
   for (const f of files) {
     if (me === turn && photos.length >= MANY) { toast(MANY + ' photos maximum'); break; }
     try { const pid = newPid(), p = me === turn ? await photo(f) : null; if (p && me !== turn) forget(p); else if (p) { Object.assign(p, { pid, own: true }); photos.push(p); fresh.push(p); draw(); } put.push({ pid, blob: await shrink(f, 3000, .95) }); }
     catch { toast('Image illisible'); }
   }
   if (me === turn) { if ($('#adOut').hidden === false) grow(); savePics(); save(); if (!photos.length) { serie = null; } }
-  const kill = new Set(fresh.filter(p => me === turn && !photos.includes(p)).map(p => p.pid)), good = put.filter(p => !kill.has(p.pid)); if (good.length) await patchSeries(id, { put: good });
+  const kill = new Set(fresh.filter(p => p.out).map(p => p.pid)), good = put.filter(p => !kill.has(p.pid)); if (good.length) await patchSeries(id, { put: good });
   state(); if (me !== turn) return; save(); if (!jobs.has(id)) labels(fresh);
 }
 // photos choisies d'une série ; son annonce revient avec
 export async function open(id, blobs, pids) {
-  go('annonce'); await back; const mine = ++turn; await save(); if (mine !== turn) return; reset(); const me = turn, c = await seriesCard(id); if (me !== turn) return; serie = id; const ad = c && c.ad;
+  go('annonce'); await back; const mine = ++turn; await save(); if (mine !== turn) return; reset(); serie = id; const me = turn, c = await seriesCard(id); if (me !== turn) return; const ad = c && c.ad;
   if (ad) { $('#info').value = ad.info || ''; putMes(ad.mes); if (ad.last) show({ ...ad.last, titre: ad.title, description: ad.body }, true, true); } sync();
   for (const [i, b] of blobs.slice(0, MANY).entries()) try { const p = await photo(b); if (me !== turn) return forget(p); photos.push(Object.assign(p, { pid: pids[i], own: false })); draw(); } catch { toast('Image illisible'); }
   if ($('#adOut').hidden === false) grow(); savePics(); save();
@@ -43,7 +47,7 @@ let last = null;
 const save = async () => {
   if (!photos.length) { drop('adpics'); return drop('ad'); }
   const ad = { info: $('#info').value, mes: $('#mes').value, title: $('#title').value, body: $('#body').value, last }, j = jobs.get(serie);
-  await Promise.all([serie && (last || full()) && saveAd(serie, ad).catch(() => {}), keep({ id: 'ad', kind: 'ad', ord: 0, ...ad, serie, half: j ? j.n : 0 })]);
+  await Promise.all([serie && saveAd(serie, ad).catch(() => {}), keep({ id: 'ad', kind: 'ad', ord: 0, ...ad, serie, half: j ? j.n : 0 })]);
 };
 // depuis les autres onglets : jamais avant que l'annonce en cours ait été relue, sinon un onglet encore vide l'effacerait
 export const flush = async () => { await back; return save(); };
@@ -70,10 +74,13 @@ function draw() {
 }
 // même règle que dans Recadrer : une photo ajoutée ici quitte la série, une photo venue de la série y reste
 function take(p) {
-  const at = photos.indexOf(p), id = serie, me = turn; if (at < 0) return; if (photos.length === 1) { if (!p.own) { save().then(reset); return toast('L\'annonce reste dans l\'article.'); } }
+  const at = photos.indexOf(p), id = serie, me = turn; if (at < 0) return; if (photos.length === 1) { if (!p.own) { save().then(() => me === turn && reset()); return toast('L\'annonce reste dans l\'article.'); } }
   photos.splice(at, 1); if (!photos.length) { reset(); } else { draw(); savePics(); save(); }
   if (!p.own) { forget(p); return toast('Retirée de l\'annonce. Elle reste dans l\'article.'); }
-  const file = patchSeries(id, { del: [p.pid] }); toast('Photo supprimée', 5000, async () => { await file; await patchSeries(id, { put: [{ pid: p.pid, blob: p.blob }] }); if (serie === id && me === turn) { photos.splice(at, 0, p); draw(); savePics(); save(); } });
+  p.out = true; const file = patchSeries(id, { del: [p.pid] }); toast('Photo supprimée', 5000, async () => {
+    p.out = false; const was = (await file || [])[0]; if (was || !loading) await patchSeries(id, { put: [was || { pid: p.pid, blob: p.blob }] }); // remise à sa place, dans sa qualité d'origine
+    if (serie === id && me === turn && !photos.includes(p)) { photos.splice(at, 0, p); draw(); savePics(); save(); }
+  });
 }
 export { discard as drop }; function discard(pids) { const bad = photos.filter(p => pids.includes(p.pid)); if (!bad.length) return; bad.forEach(forget); photos = photos.filter(p => !bad.includes(p)); if (!photos.length) return save().then(reset); draw(); savePics(); save(); }
 const state = () => { const b = $('#adSaved'); $('#adLine').hidden = !photos.length; b.classList.add('ok'); b.replaceChildren(icon('check'), 'Enregistrée'); };
@@ -142,7 +149,7 @@ async function labels(list) {
 }
 
 // --- modèles de description
-const own = () => { try { return JSON.parse(LS.getItem('remonte_tpls') || '[]'); } catch { return []; } }, squash = t => t.replace(/\s+/g, '').toLowerCase();
+const own = () => { try { return JSON.parse(LS.getItem('remonte_tpls') || '[]').filter(t => t && typeof t.id === 'string' && typeof t.name === 'string' && typeof t.text === 'string'); } catch { return []; } }, squash = t => t.replace(/\s+/g, '').toLowerCase();
 const built = id => BUILT.find(b => b.id === id);
 // modèles livrés (ou leur version modifiée) puis les tiens ; une copie identique d'un modèle livré n'est pas montrée deux fois
 const tpls = () => { const a = own(); return [...BUILT.map(b => a.find(t => t.id === b.id) || b), ...a.filter(t => !built(t.id) && !BUILT.some(b => squash(b.text) === squash(t.text)))]; };
@@ -168,7 +175,7 @@ function tplBlock() {
 // --- rédaction
 const PRICE = "\n\nPRIX : propose en plus une fourchette de prix de vente Vinted en euros (prix minimum, prix maximum, prix conseillé) et une raison courte, à partir du type d'article, de la marque si connue, de l'état visible et des prix fournis. Tu n'as pas accès aux prix actuels du marché : reste prudent, ne présente jamais un chiffre comme venant d'une source, et si les infos sont insuffisantes donne une fourchette large en le disant dans la raison. Ne mets pas le prix dans la description.";
 // une écriture par série : on peut passer à une autre pendant que la première s'écrit
-const jobs = new Map(); export const busy = () => jobs.size > 0;
+const jobs = new Map(); export const busy = () => jobs.size > 0 || loading > 0;
 function sync() {
   const j = jobs.get(serie); $('#adWait').hidden = !j; $('#adGo').hidden = !!j || !$('#adOut').hidden; $$('.write').forEach(b => { b.disabled = !!j; b.classList.toggle('busy', !!j); });
   clearInterval(sync.t); if (!j) return; const draw = () => { const s = Math.round((Date.now() - j.t0) / 1000); $('#adWaitText').textContent = j.say + (s > 0 ? ` (${s} s)` : ''); }; draw(); sync.t = setInterval(draw, 1000);
@@ -183,18 +190,24 @@ async function write(n) {
     parts.push({ text: `Infos de la vendeuse, en vrac (marque, taille, mesures, matière, défauts connus, prix d'achat ou prix vus) : ${full() || 'aucune'}\n${given.length ? `Mesures relevées, à reprendre toutes, une par ligne à l'endroit prévu pour les mesures, même si le modèle en montre moins, avec leur nom et leur valeur exacte :\n${mesures.lines(given)}\n` : ''}Un défaut cité ici doit figurer dans l'annonce. Un prix cité ici sert uniquement à estimer le prix de vente : ne l'écris jamais dans le titre ni la description.\n${tpl ? '' : 'Ton : chaleureux et vendeur, sauf si la vendeuse en demande un autre.\n'}Rédige l'annonce.` + brief(info) + tag.USE + (price ? PRICE : '') + tpl });
     let o = await call({ system: tpl ? STRICT : SYSTEM, parts, max: 16000, tell, stop: j.halt.signal, temperature: tpl ? .2 : .7,
       props: { prix: { type: 'OBJECT', properties: { min: num, max: num, conseille: num, raison: S } }, public: { type: 'STRING', enum: ['femme', 'homme', 'mixte', 'enfant', 'objet'] }, coupe: { type: 'STRING', enum: ['normale', 'ample', 'sans objet'] }, etiquette: tag.SHAPE, titre: S, description: S, defauts: A, a_verifier: A }, required: ['etiquette', 'public', 'coupe', 'titre', 'description', 'defauts', 'a_verifier'] });
-    jobs.delete(id); o.etiquette = tag.clean(o.etiquette); o = fix(o, info); o.description = mesures.place(o.description, given);
-    if (here()) { const had = new Set(sent.map(p => p.pid)); seen = new Set(given.map(mesures.id)); show(o, price); useTags(); save(); late = photos.filter(p => !had.has(p.pid)); } else await away(id, o);
+    jobs.delete(id); o = tidy(o); o.etiquette = tag.clean(o.etiquette); o = fix(o, info); o.description = mesures.place(o.description, given);
+    if (here()) { const had = new Set(sent.map(p => p.pid)); seen = new Set(given.map(mesures.id)); show(o, price); useTags(); save().then(() => warnAll('ad', id)); late = photos.filter(p => !had.has(p.pid)); } else await away(id, o);
   } catch (e) {
     if (e.kind !== 'stop') { if (here()) { $('#adErr').textContent = e.message; $('#adErr').hidden = false; $('#adErr').scrollIntoView({ block: 'center', behavior: 'smooth' }); } else { const c = await seriesCard(id); if (c) toast(`« ${titleOf(c)} » : annonce non écrite. ${e.message}`, 6000); } }
   }
   jobs.delete(id); sync(); lock && lock.then(l => l && l.release()).catch(() => {}); if (!here()) return; save();
   if (last) commit(); labels(late);
 }
+// Gemini ne respecte pas toujours la forme demandée
+const str = v => typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '', strs = v => (Array.isArray(v) ? v : [v]).map(str).filter(Boolean);
+function tidy(o) {
+  o = o && typeof o === 'object' ? o : {}; const p = o.prix && typeof o.prix === 'object' ? o.prix : {}, num = v => +v > 0 ? Math.round(+v) : 0, t = { ...o, titre: str(o.titre).trim(), description: strs(o.description).join('\n').trim(), defauts: strs(o.defauts), a_verifier: strs(o.a_verifier), prix: { min: num(p.min), max: num(p.max), conseille: num(p.conseille), raison: str(p.raison) } };
+  if (!t.titre || !t.description) throw new Error('Google a renvoyé une annonce incomplète. Réessaie.'); return t;
+}
 // l'annonce se termine alors qu'une autre est à l'écran : elle va dans sa série
 async function away(id, o) {
   const c = await seriesCard(id); if (!c) return; let title = o.titre || '', body = o.description || ''; const v = Object.fromEntries(missing({ title, body }).map(h => [h.key, tag.valueFor(o.etiquette, h.key)]).filter(q => q[1])); title = fill(title, v); body = fill(body, v);
-  await saveAd(id, { ...c.ad, title, body, last: keepOf(o) }); toast(`Annonce écrite : ${title}`, 5000, null);
+  await saveAd(id, { ...c.ad, title, body, last: keepOf(o) }); warnAll('ad', id); toast(`Annonce écrite : ${title}`, 5000, null);
 }
 const keepOf = o => ({ prix: o.prix, defauts: o.defauts, a_verifier: o.a_verifier, public: o.public, coupe: o.coupe, etiquette: o.etiquette });
 function show(o, price, quiet) {
@@ -221,15 +234,15 @@ async function rewrite(text, past) {
   const me = turn, id = serie, t0 = $('#title').value, b0 = $('#body').value, S = { type: 'STRING' }, d = last && last.defauts || [];
   const o = await call({ system: EDIT, temperature: .3, max: 5000, props: { reponse: S, titre: S, description: S }, required: ['reponse', 'titre', 'description'], parts: [...await Promise.all(photos.slice(0, 4).map(p => inline(p.blob))),
     { text: `Infos de la vendeuse : ${full() || 'aucune'}\nLu sur les étiquettes : ${tag.lines(last && last.etiquette || {}).map(l => l.join(' : ')).join(' ; ') || 'rien'}\nDéfauts signalés : ${d.length ? d.join(' ; ') : 'aucun'}\nTitre actuel : ${t0}\nDescription actuelle :\n${b0}\n--- fin de la description ---\nÉchanges précédents : ${JSON.stringify(past)}\nDemande : ${text}` }] });
-  if (me !== turn) { const c = await seriesCard(id); if (c && c.ad && c.ad.title === t0 && c.ad.body === b0) await saveAd(id, { ...c.ad, title: (o.titre || '').trim() || t0, body: (o.description || '').trim() || b0 }); return { text: '' }; }
+  if (me !== turn) { const c = await seriesCard(id); if (c && c.ad && c.ad.title === t0 && c.ad.body === b0) await saveAd(id, { ...c.ad, title: str(o.titre).trim() || t0, body: str(o.description).trim() || b0 }); return { text: '' }; }
   if ($('#title').value !== t0 || $('#body').value !== b0) throw new Error('Tu as modifié le texte pendant ma réponse, je n\'y ai pas touché. Redemande.');
-  const put = (t, b) => { $('#title').value = t; $('#body').value = b; setBase(); grow(); return save(); }, t1 = (o.titre || '').trim() || t0, b1 = (o.description || '').trim() || b0, same = t1 === t0 && b1 === b0.trim();
-  if (!same) await put(t1, b1); return { text: o.reponse || (same ? 'Je n\'ai rien changé.' : 'C\'est fait.'), undo: same ? null : () => { if (me !== turn) throw new Error('Cette annonce n\'est plus ouverte.'); return put(t0, b0); } };
+  const put = (t, b) => { $('#title').value = t; $('#body').value = b; setBase(); grow(); return save(); }, t1 = str(o.titre).trim() || t0, b1 = str(o.description).trim() || b0, same = t1 === t0 && b1 === b0.trim();
+  if (!same) await put(t1, b1); return { text: str(o.reponse) || (same ? 'Je n\'ai rien changé.' : 'C\'est fait.'), undo: same ? null : () => { if (me !== turn) throw new Error('Cette annonce n\'est plus ouverte.'); return put(t0, b0); } };
 }
 
 export function init(before) {
   talk = chat($('#adChat'), { title: 'Modifier le texte', hint: 'Plus court, sans emoji…', send: rewrite });
-  hear('drop', id => { const j = jobs.get(id); j && j.halt.abort(); if (serie === id) { serie = null; reset(); } }); $('#adSaved').onclick = async () => { await save(); if (serie) tell('open', serie); };
+  hear('drop', id => { const j = jobs.get(id); j && j.halt.abort(); if (serie === id) { serie = null; reset(); } }); $('#adSaved').onclick = async () => { await save(); if (serie) warnAll('open', serie); };
   $('#adAdd').onclick = add; $('#adReset').onclick = $('#adNew').onclick = fresh; $('#adStop').onclick = () => { const j = jobs.get(serie); j && j.halt.abort(); }; $$('.write').forEach(b => { b.onclick = () => write(); }); $('#body').oninput = () => { grow(); setBase(); }; $('#title').oninput = setBase; $('#mes').oninput = () => { hint(); const o = $('#holeList textarea'); if (o) o.value = $('#mes').value; }; $('#mes').onchange = commit; hint(); ['#info', '#title', '#body'].forEach(i => $(i).addEventListener('change', save)); onShow('annonce', () => { grow(); hint(); });
   $$('[data-copy]').forEach(b => { b.onclick = async () => { const f = $(b.dataset.copy); try { await navigator.clipboard.writeText(f.value); const m = holes(f.value); m.length ? toast(warn(m), 5000) : toast('Copié'); } catch { f.focus(); f.select(); toast('Texte sélectionné : touche Copier'); } }; });
   $('#tplEdit').onclick = () => openTpl(picked());
