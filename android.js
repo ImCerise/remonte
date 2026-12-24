@@ -1,5 +1,5 @@
 // Android : installation et bouton retour. Rien de ce fichier ne sert sur iPhone.
-import { $, el, go } from './lib.js';
+import { $, el, go, OUT, OUTICON } from './lib.js';
 import * as vue from './vue.js';
 export const ANDROID = /Android/i.test(navigator.userAgent);
 // le bouton retour ferme d'abord ce qui est ouvert, puis revient à l'écran d'avant ; depuis l'accueil il quitte l'app
@@ -19,7 +19,7 @@ function back() {
 export function init() {
   if (!ANDROID) return; const see = new MutationObserver(sync);
   see.observe(document.body, { attributes: true, attributeFilter: ['data-tab'] }); for (const d of document.querySelectorAll('dialog')) see.observe(d, { attributes: true, attributeFilter: ['open'] }); for (const i of ['#viewer', '#cropEditor']) see.observe($(i), { attributes: true, attributeFilter: ['hidden'] });
-  addEventListener('popstate', back); sync();
+  addEventListener('popstate', back); sync(); $('#cropShare').setAttribute('aria-label', OUT); $('#cropShare use').setAttribute('href', '#i-' + OUTICON);
   // Chrome prévient quand l'app peut être installée : un bouton remplace alors la consigne
   const box = $('#install'), tip = () => box.replaceChildren('Pour l\'installer : menu ⋮ de Chrome, puis « Installer l\'application »');
   const offer = () => { const e = window.installer; if (!e) return tip(); box.replaceChildren(el('button', { class: 'chip', id: 'installGo', onclick: async () => { window.installer = null; try { await e.prompt(); } catch { /* refusé par Chrome */ } tip(); } }, 'Installer l\'application')); };

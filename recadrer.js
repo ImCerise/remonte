@@ -1,4 +1,4 @@
-import { $, el, icon, toast, share, stamp, keep, drop, kept, copyOf, pick, go, canvas, toBlob, newId, newPid, openSeries, seriesCard, patchSeries, setOff, hear, tell, fit, isGone, frameOf } from './lib.js';
+import { $, el, icon, toast, share, stamp, keep, drop, kept, copyOf, pick, go, canvas, toBlob, newId, newPid, openSeries, seriesCard, patchSeries, setOff, hear, tell, fit, isGone, frameOf, OUT } from './lib.js';
 import { choose } from './choisir.js';
 import { detectViewerRect } from './crop.js';
 const KEY = 'remonte_serie_crop';
@@ -95,8 +95,8 @@ export function init({ toAd }) {
   $('#cropAdd').onclick = $('#cropMore').onclick = add;
   $('#cropNew').onclick = async () => { if (await empty()) toast('Article gardé. Tu peux en commencer un autre.'); };
   $('#cropFrame').onclick = next; $('#cropSaved').onclick = async () => { await flush(); if (sid) tell('open', sid); };
-  $('#cropShare').onclick = async () => { const g = await chosen('Partager', 'Partager', Infinity); if (g) { const b = []; for (const i of g) b.push(await render(i)); share(b, 'remonte_' + stamp()); } };
-  $('#cropAd').onclick = async () => { const g = await chosen('Vers Annonce', 'Envoyer', 12); if (!g) return; const id = sid, b = []; for (const i of g) b.push(await render(i)); await flush(); toAd(id, b, g.map(i => i.pid)); };
+  $('#cropShare').onclick = async () => { const g = await chosen(OUT, OUT, Infinity); if (g) { const b = []; for (const i of g) b.push(await render(i)); share(b, 'remonte_' + stamp()); } };
+  $('#cropAd').onclick = async () => { const g = await chosen('Vers Description', 'Envoyer', 12); if (!g) return; const id = sid, b = []; for (const i of g) b.push(await render(i)); await flush(); toAd(id, b, g.map(i => i.pid)); };
   hear('drop', id => { if (id !== sid) return; turn++; items.forEach(i => drop('crop' + i.id)); items = []; setSid(0); draw(); });
   $('#edCancel').onclick = close;
   $('#edDrop').onclick = () => { if (!E.it) return; const w = E.it.check; remove(E.it); w ? next() : close(); };

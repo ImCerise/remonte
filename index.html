@@ -40,6 +40,7 @@
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" class="s"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17" class="s"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M6.500 7l.8 11a2 2 0 0 0 2 1.900h5.400a2 2 0 0 0 2-1.900l.8-11" class="s"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v10.500M8 11l4 4 4-4M5.500 13v4.500A2.500 2.500 0 0 0 8 20h8a2.500 2.500 0 0 0 2.500-2.500V13" class="s"/></symbol>
 <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.500V4M8 7.500 12 3.500l4 4M5.500 12v5.500A2.500 2.500 0 0 0 8 20h8a2.500 2.500 0 0 0 2.500-2.500V12" class="s"/></symbol>
 <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7.500h8M18 7.500h2M4 16.500h2M12 16.500h8" class="s"/><circle cx="15" cy="7.500" r="2.700" class="s"/><circle cx="9" cy="16.500" r="2.700" class="s"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="3" class="s"/><path d="M15.500 5.500A2 2 0 0 0 13.500 4H7a3 3 0 0 0-3 3v6.500a2 2 0 0 0 1.500 2" class="s"/></symbol>
@@ -89,7 +90,7 @@
   <button id="renew" class="chip" hidden>Mettre à jour l'application</button>
   <div class="tiles">
     <button class="tile t1" data-go="crop"><svg class="art" viewBox="0 0 210 170" aria-hidden="true"><rect x="38" y="6" width="134" height="158" rx="18" fill="var(--af,#fff)"/><rect x="46" y="14" width="118" height="142" rx="12" fill="var(--ap,#f3e4d8)"/><path d="M46 128h118v16a12 12 0 0 1-12 12H58a12 12 0 0 1-12-12z" fill="var(--aq,#e6d0bf)"/><use data-w="0" href="#b-robe" x="56" y="17" width="98" height="128" style="--k:var(--k0,#f07fb0);--k2:var(--k0b,#c64483)"/><path d="M58 14h94a12 12 0 0 1 12 12v118a12 12 0 0 1-12 12H58a12 12 0 0 1-12-12V26a12 12 0 0 1 12-12zM62 26v118h86V26z" fill="var(--ao,#4b2a55)" opacity=".34" fill-rule="evenodd"/><g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M62 46V26h20M128 26h20v20M148 124v20h-20M82 144H62v-20"/></g><circle cx="148" cy="144" r="10" fill="#fff"/><circle cx="148" cy="144" r="5.500" fill="var(--a1,#c64483)"/></svg><span>Recadrer</span></button>
-    <button class="tile t2" data-go="annonce"><svg class="art" viewBox="0 0 150 130" aria-hidden="true"><path d="M52 28C40 6 66-4 82 8" fill="none" stroke="var(--a2,#b93a7c)" stroke-width="3" stroke-linecap="round"/><g transform="rotate(-10 72 74)"><path d="M46 20h40a10 10 0 0 1 7 3l17 17a10 10 0 0 1 3 7v62a11 11 0 0 1-11 11H46a11 11 0 0 1-11-11V31a11 11 0 0 1 11-11z" fill="#fff"/><circle cx="54" cy="36" r="6" fill="var(--a3,#cbb3f2)"/><path d="M50 60h46M50 74h46M50 88h28" stroke="var(--a3,#cbb3f2)" stroke-width="6" stroke-linecap="round"/><path d="M84 48c-7-5-9-8-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4-2 7-9 12z" class="heart" fill="#f07fb0"/></g><g transform="translate(112 58) rotate(24)"><path d="M0 0h14v46l-7 14-7-14z" fill="var(--a5,#7a52bb)"/><path d="M0 46h14l-7 14z" fill="#f3dcc6"/><path d="m4.500 55 2.500 5 2.500-5z" fill="#4b2a55"/><path d="M0-8a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v8H0z" fill="var(--a4,#f07fb0)"/><path d="M5 2v42" stroke="#fff" stroke-width="2.500" opacity=".4"/></g></svg><span>Annonce</span></button>
+    <button class="tile t2" data-go="annonce"><svg class="art" viewBox="0 0 150 130" aria-hidden="true"><path d="M52 28C40 6 66-4 82 8" fill="none" stroke="var(--a2,#b93a7c)" stroke-width="3" stroke-linecap="round"/><g transform="rotate(-10 72 74)"><path d="M46 20h40a10 10 0 0 1 7 3l17 17a10 10 0 0 1 3 7v62a11 11 0 0 1-11 11H46a11 11 0 0 1-11-11V31a11 11 0 0 1 11-11z" fill="#fff"/><circle cx="54" cy="36" r="6" fill="var(--a3,#cbb3f2)"/><path d="M50 60h46M50 74h46M50 88h28" stroke="var(--a3,#cbb3f2)" stroke-width="6" stroke-linecap="round"/><path d="M84 48c-7-5-9-8-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4-2 7-9 12z" class="heart" fill="#f07fb0"/></g><g transform="translate(112 58) rotate(24)"><path d="M0 0h14v46l-7 14-7-14z" fill="var(--a5,#7a52bb)"/><path d="M0 46h14l-7 14z" fill="#f3dcc6"/><path d="m4.500 55 2.500 5 2.500-5z" fill="#4b2a55"/><path d="M0-8a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v8H0z" fill="var(--a4,#f07fb0)"/><path d="M5 2v42" stroke="#fff" stroke-width="2.500" opacity=".4"/></g></svg><span>Description</span></button>
     <button class="tile t3" data-go="series"><svg class="art" viewBox="0 0 170 130" aria-hidden="true"><path d="M8 14h154M18 14v108M152 14v108M6 124h24M140 124h24" fill="none" stroke="var(--rail,#fff)" stroke-width="6" stroke-linecap="round"/><use data-w="1" href="#b-robe" x="16" y="7" width="80" height="104" style="--k:var(--ka,#f285b3);--k2:var(--kab,#c64483)"/><use data-w="2" href="#b-robe" x="47" y="7" width="80" height="104" style="--k:var(--kb,#7cc096);--k2:var(--kbb,#3f8259)"/><use data-w="3" href="#b-haut" x="78" y="7" width="80" height="104" style="--k:var(--kc,#a583e0);--k2:var(--kcb,#7a52bb)"/></svg><span>Articles</span></button>
     <div class="perch"><span class="fly " style="right:92px;top:-22px"><svg style="width:54px;--w1:#f285b3;--w2:#f7b3cf;--r:-16deg" viewBox="0 0 60 48"><use href="#b-fly"/></svg></span></div>
   </div>
@@ -111,7 +112,7 @@
 
 <section class="screen" id="s-annonce" hidden>
   <div class="deco" style="right:0;top:calc(var(--t) + 0px);width:190px;height:120px"><svg style="right:6px;top:-46px;width:78px;color:var(--twd,#f3bcd4);transform:rotate(160deg)" viewBox="0 0 120 150"><use href="#b-twig"/></svg><span class="fly b" style="right:78px;top:24px"><svg style="width:38px;--w1:#a583e0;--w2:#cbb3f2;--r:16deg" viewBox="0 0 60 48"><use href="#b-fly"/></svg></span></div>
-  <header class="top"><h1>Annonce</h1></header>
+  <header class="top"><h1>Description</h1></header>
   <div id="adEmpty" class="empty"><button class="blob" id="adAdd"><svg class="twig l" viewBox="0 0 120 150" aria-hidden="true"><use href="#b-twig"/></svg><svg class="twig r" viewBox="0 0 120 150" aria-hidden="true"><use href="#b-twig"/></svg><svg><use href="#i-plus"/></svg><span>Ajouter les photos</span></button></div>
   <div id="adFull" hidden>
     <div class="line" id="adLine" hidden><button class="saved" id="adSaved"></button><button class="chip" id="adReset">Nouvelle annonce</button></div>
@@ -157,7 +158,7 @@
 <nav id="tabs" aria-label="Menu">
   <button data-go="home"><svg><use href="#i-home"/></svg>Accueil</button>
   <button data-go="crop"><svg><use href="#i-crop"/></svg>Recadrer</button>
-  <button data-go="annonce"><svg><use href="#i-annonce"/></svg>Annonce</button>
+  <button data-go="annonce"><svg><use href="#i-annonce"/></svg>Description</button>
   <button data-go="series"><svg><use href="#i-series"/></svg>Articles</button>
 </nav>
 

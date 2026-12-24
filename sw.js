@@ -1,18 +1,18 @@
 // Fabriqué à chaque publication. L'app s'ouvre depuis le téléphone ; une version neuve n'est gardée que si tous ses fichiers sont arrivés intacts.
 const FILES = {
- "index.html": "fa2e8b8fdc0f125c73d43b603c1d519dff9d1f4bb3af54c79715ad2712e241c3",
+ "index.html": "3278b1df508d4cdbda0ef690d898752a8dbca7670d8820dcdb2e6a3205508b15",
  "app.css": "5c5252c59fe602bb94c9ece58000956816f69374cf85ab704d13fa24e04bffcf",
  "icone-gilet.png": "df36ebeddf8ed24e6b661187ab57054698cd236139e8459c23cd9550abe49a41",
  "prompts.js": "1dd91ef919f740373607474d581cf1b6fb82db8a671b06db53f340f91c3783d8",
- "app.js": "a6eb69b90e2fc4ac221ff1c1ac8e5900a07d0f7f4e7433fdda521e27b93beed9",
+ "app.js": "108f71821997762b7b36f2d8a11dbecdeeb3cfad14a4da3fc30a61b54fc106ef",
  "apparence.js": "7d3f8168967b7e605564acbec040d22476f3693c0d8974613ce345886144b6f1",
- "android.js": "05b19a7910eaf2c28a76babeee86b5d7566790d28027f4ff87eb897ab7059594",
- "lib.js": "d53c17a19565ff5e91e1dffb55dfae2587d3dcfaf2e6e60ce997b65eec30b540",
+ "android.js": "31a1f0c131b21e9c56812cdb22c582aa7e3a8b492060b415bf9cf90d4bce87e8",
+ "lib.js": "014311fc57fcfc80fbbe4e5b71f0fd75908cf4f8855b5d91f1aa8e0d6b485e01",
  "trous.js": "98bd39e1d7de00599fb4368ef06a4b79db7dfeb3eeb6c1f93fa353ffc8c80254",
  "sauvegarde.js": "7850218da52aee64dae79fb1b8bcbac3294283a8c3177d671f3ddac8ff554658",
  "crop.js": "ae85312b5de72785eca53d36f167c058376cc9f36129b90c180356041e85a1fa",
  "vue.js": "c527bd13de45771c0bbdb295a4c2196020023f4694ba7cb2dbd53bc503e0441f",
- "recadrer.js": "975440e6fba6e980754ef460623b2bbd6de63f014014ccb08223a03ff5b02adc",
+ "recadrer.js": "b72ba89dd78d1034db4173afb5b98c3e57466bc3a96c7583c0967416d0bddd86",
  "annonce.js": "2d317574f859b3b03765382fdd4fc8e81717b48ceebcf81a715729789dffb8a1",
  "choisir.js": "ab0ecb9207c3b36fe391d87e0a933f5702f4f5305097b3f2371e146dcde27425",
  "gemini.js": "6f51972c654b4fd5cea21b22e1c8bedb1ccaa20c850878762e38bb08e8e409a0",
@@ -43,7 +43,7 @@ const BACKS = {
  "fond-plante.jpg": "7249f5374d36",
  "fond-terre.jpg": "e35d9c228b4b"
 };
-const CACHE = 'remonte-785264b9f7', BACK = 'remonte-fonds', BASE = new URL('./', location.href).pathname;
+const CACHE = 'remonte-224a5dab47', BACK = 'remonte-fonds', BASE = new URL('./', location.href).pathname;
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 self.addEventListener('install', e => e.waitUntil((async () => {
   try {

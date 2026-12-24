@@ -84,10 +84,24 @@ async function shareLots(files, at = 0) {
   try { await navigator.share({ files: files.slice(at, n) }); } catch (e) { if (e.name !== 'AbortError') toast('Partage refusé par le téléphone', 60000, () => shareLots(files, at), 'Réessayer'); return false; }
   if (n < files.length) toast(`${n} photos sur ${files.length}`, 120000, () => shareLots(files, n), 'La suite'); return true;
 }
+// Android n'a pas de « Enregistrer les images » dans son partage : le bouton écrit les photos sur le téléphone, et le partage reste proposé juste après
+export const OUT = ANDROID ? 'Enregistrer' : 'Partager', OUTICON = ANDROID ? 'down' : 'share';
+let saving = false;
+async function saveAll(files) {
+  if (saving) return false; saving = true; const n = files.length;
+  try {
+    for (const [i, f] of files.entries()) {
+      toast(n > 1 ? `Enregistrement ${i + 1} sur ${n}` : 'Enregistrement', 5000);
+      const a = el('a', { download: f.name }); a.href = URL.createObjectURL(f); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 600000); // Chrome demande son accord au premier envoi : l'image doit rester prête jusqu'à la réponse
+      await new Promise(ok => setTimeout(ok, 400));
+    }
+  } finally { saving = false; }
+  toast(n > 1 ? `${n} photos envoyées vers la galerie, album Download` : 'Photo envoyée vers la galerie, album Download', 9000, () => shareLots(files), 'Partager'); return true;
+}
 export async function share(blobs, name) {
+  if (ANDROID) return saveAll(blobs.map((b, i) => new File([b], `${name}_${stamp().slice(8)}_${String(i + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }))); // heure dans le nom : un second enregistrement n'est pas pris pour un doublon
   const files = blobs.map((b, i) => new File([b], `${name}_${i + 1}.jpg`, { type: 'image/jpeg' }));
   if (navigator.canShare && navigator.canShare({ files })) {
-    if (ANDROID) return shareLots(files);
     try { await navigator.share({ files }); return true; }
     catch (e) { if (e.name === 'AbortError') return false; if (e.name === 'NotAllowedError') { toast('Touche Partager encore une fois', 4500); return false; } }
   }

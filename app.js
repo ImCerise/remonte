@@ -1,6 +1,6 @@
 import * as looks from './apparence.js';
 import * as android from './android.js';
-import { $, $$, el, icon, go, onShow, listSeries, openSeries, nameSeries, dropSeries, seriesCard, titleOf, saveAd, share, toast, toCanvas, toBlob, canvas, pick, createSeries, reorder, setPublished, leaveDecor, shrink, setOff, patchSeries, hear } from './lib.js';
+import { $, $$, el, icon, go, onShow, listSeries, openSeries, nameSeries, dropSeries, seriesCard, titleOf, saveAd, share, toast, toCanvas, toBlob, canvas, pick, createSeries, reorder, setPublished, leaveDecor, shrink, setOff, patchSeries, hear, OUT, OUTICON } from './lib.js';
 import { missing, holes, warn, plain } from './trous.js';
 import * as backup from './sauvegarde.js';
 import { detectViewerRect } from './crop.js';
@@ -29,8 +29,8 @@ const send = (s, title, action, fn, max) => full(s, async r => {
   const c = await seriesCard(s.id), off = new Set(c && c.off || []), at = r.blobs.length > 1 ? await choose({ title, action, max, blobs: r.blobs, on: i => !off.has(r.ids[i]) }) : [0]; if (!at) return;
   if (r.blobs.length > 1) setOff(s.id, r.ids.filter((_, i) => !at.includes(i))); await fn(r, at);
 });
-const toCrop = s => send(s, 'Vers Recadrer', 'Envoyer', (r, at) => crop.open(s.id, r, at)), toText = s => send(s, 'Vers Annonce', 'Envoyer', (r, at) => ad.open(s.id, at.map(i => r.blobs[i]), at.map(i => r.ids[i])), 12);
-const toShare = s => send(s, 'Partager', 'Partager', (r, at) => share(at.map(i => r.blobs[i]), 'remonte_' + s.id));
+const toCrop = s => send(s, 'Vers Recadrer', 'Envoyer', (r, at) => crop.open(s.id, r, at)), toText = s => send(s, 'Vers Description', 'Envoyer', (r, at) => ad.open(s.id, at.map(i => r.blobs[i]), at.map(i => r.ids[i])), 12);
+const toShare = s => send(s, OUT, OUT, (r, at) => share(at.map(i => r.blobs[i]), 'remonte_' + s.id));
 // où en est l'article : à finir tant que l'annonce manque ou a des trous
 const step = s => s.pub ? 'pub' : s.ad && s.ad.last && !missing(s.ad).length ? 'ready' : 'todo', NAMES = { all: 'Tous', todo: 'À finir', ready: 'Prêts', pub: 'Publiés' };
 function state(s) {
@@ -64,7 +64,7 @@ const cardOf = s => el('article', { class: 'serie', 'data-step': step(s) },
     el('div', { class: 'acts' },
       el('button', { class: 'round', 'aria-label': 'Recadrer', onclick: toCrop(s) }, icon('crop')),
       el('button', { class: 'round', 'aria-label': 'Écrire l\'annonce', onclick: toText(s) }, icon('annonce')),
-      el('button', { class: 'round', 'aria-label': 'Partager', onclick: toShare(s) }, icon('share')),
+      el('button', { class: 'round', 'aria-label': OUT, onclick: toShare(s) }, icon(OUTICON)),
       el('button', { class: 'round soft', 'aria-label': 'Supprimer', onclick: () => erase(s) }, icon('trash'))));
 async function erase(s) { if (!confirm('Supprimer cet article ? Ses photos et son annonce seront effacées.')) return false; await dropSeries(s.id); go('series'); toast('Article supprimé'); return true; }
 onShow('series', drawSeries);
@@ -96,7 +96,7 @@ async function openOne(id) {
     const T = el('textarea', { rows: '2', 'aria-label': 'Titre' }), B = el('textarea', { 'aria-label': 'Description' }); T.value = a.title || ''; B.value = a.body || '';
     const size = () => { B.style.height = 'auto'; B.style.height = B.scrollHeight + 4 + 'px'; }, copy = f => el('button', { class: 'round', 'aria-label': 'Copier ' + (f === T ? 'le titre' : 'la description'), onclick: async () => { try { await navigator.clipboard.writeText(f.value); const m = holes(f.value); m.length ? toast(warn(m), 5000) : toast('Copié'); } catch { f.focus(); f.select(); toast('Texte sélectionné : touche Copier'); } } }, icon('copy'));
     B.oninput = size; T.onchange = B.onchange = async () => { const now = (await seriesCard(id) || {}).ad || a; now.title = a.title = T.value; now.body = a.body = B.value; ad.refresh(id, now); await saveAd(id, now); const c = await seriesCard(id); if (c && me === oneTurn) { s.name = c.name; name.replaceChildren(titleOf(c), icon('pen')); } };
-    text = fold('annonce', 'Description', true, '', el('div', { class: 'ph' }, el('h2', {}, 'Titre'), copy(T)), T, el('div', { class: 'ph' }, el('h2', {}, 'Texte'), copy(B)), B, el('div', { class: 'pair' }, main('Modifier dans Annonce', toText(s)))); text.ontoggle = size; requestAnimationFrame(size);
+    text = fold('annonce', 'Description', true, '', el('div', { class: 'ph' }, el('h2', {}, 'Titre'), copy(T)), T, el('div', { class: 'ph' }, el('h2', {}, 'Texte'), copy(B)), B, el('div', { class: 'pair' }, main('Modifier dans Description', toText(s)))); text.ontoggle = size; requestAnimationFrame(size);
   } else text = fold('annonce', 'Description', true, 'À écrire', el('p', {}, 'Cet article n\'a pas encore de description. Son titre donnera aussi son nom à l\'article.'), main('Créer la description', toText(s)));
   const shots = el('div', {}, pics(r.blobs));
   const thin = async () => { const at = await choose({ title: 'Supprimer des photos', action: 'Supprimer', blobs: r.blobs, on: () => false, max: r.blobs.length - 1, danger: true }); if (!at) return; const del = at.map(i => r.ids[i]); await patchSeries(id, { del }); crop.forget(del); ad.drop(del); await openOne(id); toast(at.length > 1 ? at.length + ' photos supprimées' : 'Photo supprimée'); };
@@ -107,8 +107,8 @@ async function openOne(id) {
     const paint = () => { cells.forEach((c, i) => { const k = order.indexOf(i); $('.rank', c).textContent = k < 0 ? '' : k + 1; c.firstChild.setAttribute('aria-pressed', String(k >= 0)); }); done.disabled = !order.length; };
     shots.replaceChildren(el('p', {}, 'Touche les photos dans l\'ordre voulu. La première sera la couverture.'), el('div', { class: 'grid' }, ...cells)); pair.replaceChildren(main('Annuler', () => openOne(id), 'second'), done); done.className = 'main'; paint(); fillPics(me);
   };
-  $('#one').replaceChildren(...[el('div', { class: 'where' }, state(s), main(s.pub ? 'Annuler « publié »' : 'Marquer comme publié', async () => { await setPublished(id, !s.pub); await openOne(id); }, 'chip')), fold('photo', 'Photos', true, many(r.blobs.length), shots, el('div', { class: 'pair' }, main('Partager', toShare(s), 'second'), r.blobs.length > 1 ? main('Changer l\'ordre', sort, 'second') : null), r.blobs.length > 1 ? el('button', { class: 'text center', onclick: thin }, 'Supprimer des photos') : null), text,
-    r.srcs ? fold('photo', 'Photos d\'origine', false, '', pics(r.srcs), main('Partager', () => share(r.srcs, 'origine_' + id), 'second wide')) : null,
+  $('#one').replaceChildren(...[el('div', { class: 'where' }, state(s), main(s.pub ? 'Annuler « publié »' : 'Marquer comme publié', async () => { await setPublished(id, !s.pub); await openOne(id); }, 'chip')), fold('photo', 'Photos', true, many(r.blobs.length), shots, el('div', { class: 'pair' }, main(OUT, toShare(s), 'second'), r.blobs.length > 1 ? main('Changer l\'ordre', sort, 'second') : null), r.blobs.length > 1 ? el('button', { class: 'text center', onclick: thin }, 'Supprimer des photos') : null), text,
+    r.srcs ? fold('photo', 'Photos d\'origine', false, '', pics(r.srcs), main(OUT, () => share(r.srcs, 'origine_' + id), 'second wide')) : null,
     fold('crop', 'Recadrer', false, '', el('p', {}, 'Ajuste le cadre des photos de cet article.'), main('Recadrer', toCrop(s))), el('p', { class: 'hint' }, 'Créé le ' + day(s))].filter(Boolean)); fillPics(me);
 }
 $('#oneBack').onclick = () => go('series');
@@ -143,7 +143,7 @@ leaveDecor().then(n => { if (n && !$('#s-series').hidden) drawSeries(); }).catch
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => looks.keepBack()); navigator.serviceWorker.ready.then(() => setTimeout(looks.keepBack, 1500)).catch(() => {}); }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 // --- mise à jour : l'iPhone garde l'app ouverte en mémoire, on compare donc sa version à celle en ligne à chaque retour
-const VERSION = '17';
+const VERSION = '18';
 let next = '';
 const at = () => !$('#s-home').hidden && $('#viewer').hidden && $('#cropEditor').hidden && !$('dialog[open]') && !ad.busy() && !crop.busy() && !adding;
 const renew = () => { try { if (sessionStorage.remonte_maj === next) return; sessionStorage.remonte_maj = next; } catch { return; } location.reload(); };
